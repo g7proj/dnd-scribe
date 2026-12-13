@@ -1,0 +1,72 @@
+# Contributing to DnD Scribe
+
+Thank you for your interest in contributing to **DnD Scribe**! This guide covers our local development setup, architectural boundaries, and pull request checklist.
+
+---
+
+## Development Setup
+
+1. **Fork & clone** the repository:
+   ```bash
+   git clone https://github.com/<your-org>/dnd-scribe.git
+   cd dnd-scribe
+   ```
+
+2. **Create a virtual environment** and install runtime + dev dependencies:
+
+   **Windows (PowerShell):**
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -e ".[dev]"
+   ```
+
+   **macOS / Linux:**
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -e ".[dev]"
+   ```
+
+3. **Run the application:**
+   ```bash
+   python -m src.main
+   ```
+
+---
+
+## Coding & Architecture Standards
+
+1. **English-Only Codebase & Docs:** All source code, identifiers, UI strings, Google-style docstrings, comments, commit messages, and documentation files must be written in clear, idiomatic **English**.
+2. **Strict Core / UI Separation:**
+   - `src/core/` holds configuration persistence (`platformdirs`), prompt templates, audio transcoding (`imageio-ffmpeg`), Gemini API integration (`google-genai`), and async pipeline orchestration. It must **never** import `flet`.
+   - `src/ui/` holds Flet presentation views, components, and themes. It must **never** import or call `google.genai`, `imageio_ffmpeg`, `subprocess`, or blocking I/O inside UI callbacks.
+3. **Typing, Validation & Security:**
+   - Follow PEP 8 (`ruff`) and strict typing (`mypy --strict`).
+   - Use Pydantic v2 models for configuration and data transfer objects.
+   - Never hardcode, commit, or log `GEMINI_API_KEY`.
+   - Clean up temporary audio files and remote Gemini Files API uploads inside `finally` blocks.
+4. **Unit Testing Rules:**
+   - All changes in `src/core/` must include `pytest` unit tests.
+   - Mock `google.genai` and `imageio_ffmpeg` / subprocess calls—unit tests must run completely offline with zero live API or transcoding calls.
+5. **Mandatory Documentation Sync:**
+   - Whenever you add, modify, or remove features, configuration schemas, dependencies, or project files, update `README.md`, `docs/USAGE.md`, and `docs/ARCHITECTURE.md` in the same pull request.
+
+---
+
+## Pull Request Checklist
+
+Before opening a pull request, ensure all checks pass locally:
+
+```bash
+# 1. Run mocked unit test suite
+pytest -v
+
+# 2. Check linting and formatting
+ruff check .
+
+# 3. Verify strict static typing
+mypy src
+```
+
+Please keep pull requests focused on a single feature or bug fix and describe any UI changes or new configuration fields clearly in your PR description.

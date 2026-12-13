@@ -1,0 +1,133 @@
+"""Unit tests for configuration management, presets, and secret redaction."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import pytest
+
+from src.core.config_manager import (
+    AppConfig,
+    CampaignPreset,
+    ConfigManager,
+    PartyMember,
+    SecretRedactingFilter,
+    mask_api_key,
+    redact_secret,
+)
+from src.core.exceptions import ConfigurationError
+from src.core.prompts import DEFAULT_SYSTEM_PROMPT
+
+
+def test_mask_and_redact_helpers() -> None:
+    """API key masking and secret redaction should obscure sensitive values."""
+    assert mask_api_key("") == ""
+    assert mask_api_key("short") == "****"
+    assert mask_api_key("AIzaSy1234567890ABCD") == "AIza...ABCD"
+
+    secret = "AIzaSySecretKey12345"
+    assert redact_secret(f"Error with {secret} in request", secret) == (
+        "Error with [REDACTED] in request"
+    )
+    assert redact_secret("No secret here", "") == "No secret here"
+
+
+def test_secret_redacting_filter_scrubs_logs() -> None:
+    """SecretRedactingFilter must redact registered secrets from log messages and args."""
+    secret = "AIzaSyVerySecretToken99"
+    log_filter = SecretRedactingFilter(secret)
+    record = logging.LogRecord(
+        name="dnd_scribe.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="Using key AIzaSyVerySecretToken99 with arg %s",
+        args=("AIzaSyVerySecretToken99",),
+        exc_info=None,
+    )
+
+    assert log_filter.filter(record) is True
+    assert secret not in str(record.msg)
+    assert secret not in str(record.args)
+    assert "[REDACTED]" in str(record.msg)
+
+
+def test_app_config_repr_masks_api_key() -> None:
+    """AppConfig repr and str must never expose the raw API key."""
+    secret = "AIzaSySensitiveValueXYZ"
+    cfg = AppConfig(api_key=secret, selected_model="gemini-2.5-pro")
+    assert secret not in repr(cfg)
+    assert secret not in str(cfg)
+    assert "AIza...eXYZ" in repr(cfg)
+
+
+def test_load_defaults_and_env_fallback(
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Missing config should load defaults and fall back to GEMINI_API_KEY env var."""
+    monkeypatch.setenv("GEMINI_API_KEY", "env-secret-123456")
+    manager = ConfigManager(config_dir=tmp_config_dir)
+    config = manager.load()
+
+    assert config.api_key == "env-secret-123456"
+    assert config.system_prompt == DEFAULT_SYSTEM_PROMPT
+    assert config.presets == []
+
+
+def test_save_and_load_roundtrip(
+    tmp_config_dir: Path,
+    sample_members: list[PartyMember],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Saving and reloading AppConfig should preserve all fields and presets."""
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    manager = ConfigManager(config_dir=tmp_config_dir)
+    preset = CampaignPreset(name="Curse of Strahd", members=sample_members)
+    cfg = AppConfig(
+        api_key="AIzaSySavedKey12345",
+        selected_model="gemini-2.5-pro",
+        active_preset="Curse of Strahd",
+        presets=[preset],
+        last_input_dir="C:/sessions",
+    )
+
+    manager.save(cfg)
+    loaded = manager.load()
+
+    assert loaded.api_key == "AIzaSySavedKey12345"
+    assert loaded.selected_model == "gemini-2.5-pro"
+    assert loaded.active_preset == "Curse of Strahd"
+    assert len(loaded.presets) == 1
+    assert loaded.presets[0].members[1].character_name == "Resner"
+
+
+def test_load_corrupt_json_raises_configuration_error(tmp_config_dir: Path) -> None:
+    """Corrupted JSON on disk should raise ConfigurationError."""
+    manager = ConfigManager(config_dir=tmp_config_dir)
+    manager.config_path.write_text("{not-valid-json", encoding="utf-8")
+
+    with pytest.raises(ConfigurationError):
+        manager.load()
+
+
+def test_preset_upsert_delete_and_active_members(
+    sample_members: list[PartyMember],
+) -> None:
+    """Preset helpers should upsert case-insensitively and update active_preset cleanly."""
+    cfg = AppConfig()
+    preset1 = CampaignPreset(name="Waterdeep", members=sample_members[:2])
+    cfg = ConfigManager.upsert_preset(cfg, preset1)
+    assert cfg.active_preset == "Waterdeep"
+    assert len(ConfigManager.get_active_members(cfg)) == 2
+
+    updated = CampaignPreset(name="waterdeep", members=sample_members)
+    cfg = ConfigManager.upsert_preset(cfg, updated)
+    assert len(cfg.presets) == 1
+    assert len(ConfigManager.get_active_members(cfg)) == 3
+
+    cfg = ConfigManager.delete_preset(cfg, "WATERDEEP")
+    assert cfg.presets == []
+    assert cfg.active_preset is None
+    assert ConfigManager.get_active_members(cfg) == []

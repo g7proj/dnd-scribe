@@ -105,8 +105,8 @@ flowchart TD
 
 `src/core/gemini_client.py` encapsulates all `google.genai` SDK calls:
 
-- **Dynamic Model Discovery:** Calls `client.models.list()` and filters models where `"generateContent" in (model.supported_actions or [])`, returning clean model identifiers and display names for the UI dropdown.
-- **Files API Upload & Polling:** Uploads the converted MP3 asynchronously (via `asyncio.to_thread` or the SDK async client) and polls `client.files.get(name=...)` while state is `PROCESSING`, respecting cancellation tokens.
+- **Dynamic Model Discovery:** `GeminiClient.list_generate_content_models()` materializes the `client.models.list()` pager off the event loop via `asyncio.to_thread`, filters models supporting `"generateContent"` (checking `supported_actions` with `supported_generation_methods` fallback), and sorts Gemini models first for the UI dropdown.
+- **Files API Upload & Polling:** `GeminiClient.upload_audio()` uploads the temporary MP3 via `asyncio.to_thread`, and `GeminiClient.wait_until_active()` polls `client.files.get(name=...)` while state is `PROCESSING`, supporting `asyncio.Event` cancellation (`PipelineCancelledError`).
 - **Error Mapping:** Translates SDK and HTTP errors into typed domain exceptions (`src/core/exceptions.py`):
   - Quota / Rate-limit errors (`429` / `RESOURCE_EXHAUSTED`) -> `RateLimitError`
   - Authentication / invalid key errors (`401` / `403`) -> `AuthenticationError`
@@ -116,12 +116,12 @@ flowchart TD
 
 ## 5. Configuration & Persistence Schema
 
-Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` and persisted as JSON in `platformdirs.user_config_dir("dnd-scribe")`:
+Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` and persisted atomically as `config.json` in `platformdirs.user_config_dir("dnd-scribe", appauthor=False)`:
 
-- **Windows:** `%LOCALAPPDATA%\dnd-scribe\` (or `%APPDATA%\dnd-scribe\` depending on `platformdirs` roaming setting)
-- **macOS:** `~/Library/Application Support/dnd-scribe/`
+- **Windows:** `%LOCALAPPDATA%\dnd-scribe\config.json`
+- **macOS:** `~/Library/Application Support/dnd-scribe/config.json`
 
-### Core Data Models (Planned)
+### Core Data Models
 
 | Model | Fields | Purpose |
 | :--- | :--- | :--- |
@@ -130,8 +130,8 @@ Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` an
 | `AppConfig` | `api_key: str`, `selected_model: str`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `last_input_dir: str \| None` | Persisted application settings and presets. |
 
 ### Security & Secret Handling
-- `GEMINI_API_KEY` is never hardcoded or emitted in logs (`__repr__` / log formatters redact key material).
-- Config files are written atomically with restrictive permissions (`0600` on POSIX systems) where supported.
+- `GEMINI_API_KEY` is never hardcoded or emitted in logs (`AppConfig.__repr__` / `__str__` use `mask_api_key()`, and `SecretRedactingFilter` scrubs active secrets from all Python `logging` records).
+- `ConfigManager.save()` writes to a temporary file in the config directory, applies `0o600` permissions on POSIX systems, and atomically replaces `config.json`.
 
 ---
 
@@ -147,6 +147,6 @@ All `src/core/` modules are covered by `pytest` unit tests under `tests/`:
 
 ## 7. Packaging & Cross-Platform Distribution
 
-- **Runtime Entrypoint:** `src/main.py` initializes logging (with API key redaction) and starts the Flet desktop window.
+- **Runtime Entrypoint:** `src/main.py` configures logging and launches the Flet 1.x desktop application (`ft.run(_flet_main)`). `DnDScribeApp` uses Flet services (`ft.FilePicker` via `page.services`), `NavigationDrawer`, `safe_update()` (guarding detached Flet 1.x control updates), and `page.run_task()` for responsive async execution.
 - **Flet Packaging:** `pyproject.toml` defines `[tool.flet]` metadata so `flet build windows` (`.exe` / MSIX) and `flet build macos` (`.app`) or `flet pack` can bundle Python, Flet, and `imageio-ffmpeg`'s platform binary into a self-contained desktop executable.
 - **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, subprocess flags avoid shell invocation (`shell=False`), and UI layouts adapt cleanly to Windows and macOS window sizing.

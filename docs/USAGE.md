@@ -20,8 +20,8 @@
 
 1. Sign in to [Google AI Studio](https://aistudio.google.com/) with your Google account.
 2. Navigate to **Get API key** and select **Create API key**.
-3. Open **DnD Scribe** and open the **Settings** drawer/panel.
-4. Paste your key into the **Gemini API Key** field (masked by default) and click **Save**.
+3. Open **DnD Scribe** and click **Settings** in the top-right corner to open the slide-over Settings drawer.
+4. Paste your key into the **Gemini API Key** field (masked by default). Pressing **Enter**, moving focus out of the field, or clicking **Save Settings** automatically loads available Gemini models.
 
 > [!IMPORTANT]
 > Your API key is stored locally inside your OS user configuration directory (managed by `platformdirs`) and is never logged or shared externally beyond official Google Gemini API requests. Keep your key private and avoid sharing screenshots with the reveal toggle enabled.
@@ -30,9 +30,9 @@
 
 ## 2. Selecting a Gemini Model
 
-1. Once a valid API key is saved, click **Refresh Models** (or open the **Model** dropdown in Settings).
-2. DnD Scribe dynamically queries `client.models.list()` and populates the dropdown with models that support `generateContent`.
-3. Select your preferred model (e.g., a Gemini Pro or Flash model depending on your speed, context window, and cost preferences).
+1. Once an API key is entered in Settings, DnD Scribe automatically fetches models (or click **Load Models** at any time to refresh the list).
+2. DnD Scribe queries `client.models.list()` and populates the **Gemini Model** dropdown with models that support `generateContent` (sorted with Gemini models first).
+3. If you clicked **Save Settings** before selecting a model, the Settings drawer stays open after loading models so you can choose your preferred model (e.g., Gemini Pro or Flash) and click **Save Settings** to confirm.
 
 > [!TIP]
 > For multi-hour D&D sessions (2–5+ hours), select a Gemini model with a large audio context window and strong reasoning capabilities for accurate speaker diarization.
@@ -60,13 +60,13 @@ DnD Scribe accepts `.aac`, `.m4a`, `.wav`, `.mp3`, and `.ogg` audio files.
 
 ### Option A: Single-File Mode
 1. Choose **Single File** mode.
-2. Click **Browse File** and select your session recording (e.g., `2026_05_12_session_08.m4a`).
-3. Click **Start Processing**.
+2. Click **Browse Audio File** and select your session recording (e.g., `2026_05_12_session_08.m4a`).
+3. Click **Start Transcription**.
 
 ### Option B: Batch Folder Mode
 1. Choose **Batch Folder** mode.
-2. Click **Browse Folder** and select your campaign recordings folder.
-3. Click **Start Processing**.
+2. Click **Browse Session Folder** and select your campaign recordings folder.
+3. Click **Start Transcription**.
 4. DnD Scribe scans the folder for supported audio extensions and **automatically skips** any recording that already has a matching `<audio_stem>_notes.md` file in the same directory.
 
 ### What Happens During Processing
@@ -81,10 +81,10 @@ Real-time status updates and progress logs appear in the **Activity Log** panel 
 
 ## 5. Advanced Settings & Custom System Prompt
 
-1. Open the collapsible **Advanced Settings** section inside the Settings drawer.
-2. Edit the **System Prompt** template to match your campaign tone, output language, or note-taking style.
-3. Keep the `{party_info}` placeholder in your prompt wherever you want DnD Scribe to inject the formatted Party Roster table automatically.
-4. Click **Reset to Default** at any time to restore the built-in prompt template.
+1. Open **Settings** and expand the collapsible **Advanced Settings** section.
+2. Edit the **System Prompt Template** to match your campaign tone, output language, or note-taking style.
+3. Keep the `{party_info}` placeholder in your prompt wherever you want DnD Scribe to inject the formatted Party Roster table automatically (if omitted, DnD Scribe appends the roster automatically).
+4. Click **Reset to Default** at any time to restore the built-in prompt template, then click **Save Settings** to persist your changes.
 
 ---
 

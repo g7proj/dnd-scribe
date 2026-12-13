@@ -25,7 +25,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "flet>=0.25.0",
+    "flet>=1.0.0",
     "google-genai>=1.0.0",
     "imageio-ffmpeg>=0.5.1",
     "platformdirs>=4.3.0",
@@ -50,11 +50,13 @@ include = ["src*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py310"
 line-length = 100
+exclude = ["main.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "N"]

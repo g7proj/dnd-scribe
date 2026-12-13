@@ -1,0 +1,218 @@
+"""Unit tests for the async transcription pipeline."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from src.core.audio_converter import AudioConverter
+from src.core.config_manager import PartyMember
+from src.core.exceptions import AudioConversionError, RateLimitError
+from src.core.gemini_client import GeminiClient
+from src.core.pipeline import (
+    PipelineStage,
+    ProgressEvent,
+    TranscriptionPipeline,
+    discover_audio_files,
+    get_output_markdown_path,
+)
+
+
+def test_discover_audio_files_single_and_folder(tmp_path: Path) -> None:
+    """discover_audio_files should handle single files, directories, and invalid paths."""
+    folder = tmp_path / "campaign"
+    folder.mkdir()
+    (folder / "b_session.mp3").write_bytes(b"1")
+    (folder / "a_session.ogg").write_bytes(b"2")
+    (folder / "notes.md").write_text("ignore", encoding="utf-8")
+
+    found = discover_audio_files(folder)
+    assert [p.name for p in found] == ["a_session.ogg", "b_session.mp3"]
+    assert discover_audio_files(folder / "b_session.mp3") == [folder / "b_session.mp3"]
+
+    with pytest.raises(AudioConversionError):
+        discover_audio_files(tmp_path / "does_not_exist")
+
+    with pytest.raises(AudioConversionError):
+        discover_audio_files(folder / "notes.md")
+
+
+async def test_pipeline_single_file_writes_notes_and_cleans_up(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Single-file pipeline should convert, generate *_notes.md, and delete remote file."""
+    created_temp_dirs: list[Path] = []
+
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        created_temp_dirs.append(output_dir)
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    events: list[ProgressEvent] = []
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-2.5-pro",
+        prompt_template="Roster:\n{party_info}",
+        party_members=sample_members,
+        on_progress=events.append,
+    )
+
+    expected_md = get_output_markdown_path(sample_audio_file)
+    assert summary.processed == 1
+    assert summary.skipped == 0
+    assert summary.failed == 0
+    assert expected_md.is_file()
+    assert "Session 1 Notes" in expected_md.read_text(encoding="utf-8")
+    mock_genai_client.files.delete.assert_called_once_with(name="files/abc123")
+    assert created_temp_dirs and not created_temp_dirs[0].exists()
+    assert any(e.stage == PipelineStage.COMPLETED for e in events)
+
+
+async def test_pipeline_batch_skips_existing_notes(
+    tmp_path: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Batch mode must skip recordings that already have a *_notes.md output."""
+    batch_dir = tmp_path / "batch"
+    batch_dir.mkdir()
+    done_audio = batch_dir / "session_01.wav"
+    new_audio = batch_dir / "session_02.aac"
+    done_audio.write_bytes(b"WAV")
+    new_audio.write_bytes(b"AAC")
+    (batch_dir / "session_01_notes.md").write_text("Existing notes", encoding="utf-8")
+
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    summary = await pipeline.run(
+        batch_dir,
+        model="gemini-2.5-pro",
+        prompt_template="Roster:\n{party_info}",
+        party_members=sample_members,
+    )
+
+    assert summary.skipped == 1
+    assert summary.processed == 1
+    assert summary.failed == 0
+    converter.convert_to_mono_mp3.assert_awaited_once()
+    assert (batch_dir / "session_02_notes.md").is_file()
+
+
+async def test_pipeline_cleans_up_remote_file_on_generation_failure(
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Remote Gemini files and temp MP3s must still be cleaned up if generation fails."""
+    mock_genai_client.models.generate_content.side_effect = RuntimeError("Server exploded")
+
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-2.5-pro",
+        prompt_template="{party_info}",
+        party_members=sample_members,
+    )
+
+    assert summary.failed == 1
+    assert summary.processed == 0
+    mock_genai_client.files.delete.assert_called_once_with(name="files/abc123")
+
+
+async def test_pipeline_halts_batch_on_rate_limit_and_handles_cancel(
+    tmp_path: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """RateLimitError should propagate to halt batch; cancel_event should stop gracefully."""
+    batch_dir = tmp_path / "batch_rate"
+    batch_dir.mkdir()
+    (batch_dir / "s1.mp3").write_bytes(b"1")
+    (batch_dir / "s2.mp3").write_bytes(b"2")
+
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+
+    class MockRateLimitError(Exception):
+        code = 429
+        status = "RESOURCE_EXHAUSTED"
+
+    mock_genai_client.models.generate_content.side_effect = MockRateLimitError(
+        "Quota exceeded"
+    )
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    with pytest.raises(RateLimitError):
+        await pipeline.run(
+            batch_dir,
+            model="gemini-2.5-pro",
+            prompt_template="{party_info}",
+            party_members=sample_members,
+        )
+
+    cancel_event = asyncio.Event()
+    cancel_event.set()
+    summary = await pipeline.run(
+        batch_dir,
+        model="gemini-2.5-pro",
+        prompt_template="{party_info}",
+        party_members=sample_members,
+        cancel_event=cancel_event,
+    )
+    assert summary.cancelled is True
+    assert summary.processed == 0

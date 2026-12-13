@@ -110,7 +110,7 @@ flet pack src/main.py --name "DnD Scribe"
 
 ```bash
 # Run unit tests (Gemini API and ffmpeg are mocked)
-pytest
+pytest -v
 
 # Lint with Ruff
 ruff check .
