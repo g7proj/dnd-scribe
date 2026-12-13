@@ -80,12 +80,23 @@ Real-time status updates and progress logs appear in the **Activity Log** panel 
 
 ---
 
-## 5. Advanced Settings & Custom System Prompt
+## 5. Advanced Settings, Free Tier Chunking & Custom System Prompt
 
 1. Open **Settings** and expand the collapsible **Advanced Settings** section.
-2. Edit the **System Prompt Template** to match your campaign tone, output language, or note-taking style.
-3. Keep the `{party_info}` placeholder in your prompt wherever you want DnD Scribe to inject the formatted Party Roster table automatically (if omitted, DnD Scribe appends the roster automatically).
-4. Click **Reset to Default** at any time to restore the built-in prompt template, then click **Save Settings** to persist your changes.
+
+### Free Tier / Long Audio Chunking
+If you are using the Google Gemini **Free Tier** (e.g., `5 RPM`, `250K TPM`, `20 RPD`), long multi-hour recordings can exceed per-minute token limits in a single request:
+1. Enable **Split long audio into chunks (Free Tier mode)**.
+2. Adjust the parameters if needed (defaults work out of the box for Free Tier):
+   - **Chunk (min):** `60` — Recordings shorter than this are still processed in one direct call.
+   - **Overlap (sec):** `60` — Leads each subsequent chunk with 60 seconds of prior audio for voice/context continuity without duplicating dialogue (even across off-topic breaks).
+   - **Cooldown (sec):** `65` — Waits between API calls so rolling 1-minute TPM/RPM windows reset cleanly.
+3. DnD Scribe aligns cuts to natural pauses (`silencedetect`), carries rolling plot context across parts, merges all segment summaries via Map-Reduce, and saves local checkpoints so interrupted runs (or daily RPD limits) resume from the last completed part.
+
+### Custom System Prompt
+1. Edit the **System Prompt Template** to match your campaign tone, output language, or note-taking style.
+2. Keep the `{party_info}` placeholder in your prompt wherever you want DnD Scribe to inject the formatted Party Roster table automatically (if omitted, DnD Scribe appends the roster automatically).
+3. Click **Reset to Default** at any time to restore the built-in prompt template, then click **Save Settings** to persist your changes.
 
 ---
 
@@ -108,6 +119,6 @@ Each generated `*_notes.md` file is structured specifically for clean ingestion 
 | Issue | Possible Cause | Resolution |
 | :--- | :--- | :--- |
 | **Authentication Error** | Invalid, expired, or empty `GEMINI_API_KEY`. | Re-enter a valid key from Google AI Studio in Settings and click **Save**. |
-| **Quota / Rate Limit (`429`)** | Gemini API rate limit or daily quota exceeded. | Wait for the quota window to reset, reduce batch size, or switch to a different model tier. |
+| **Quota / Rate Limit (`429`)** | Gemini API rate limit or daily quota exceeded. | Enable **Split long audio into chunks (Free Tier mode)** in Advanced Settings (`60 min` / `60s` overlap / `65s` cooldown). If a daily RPD quota is hit mid-session, re-run the same file later to resume from the saved checkpoint. |
 | **Audio Conversion Failed** | Corrupted audio file or unsupported codec inside container. | Verify the source file plays locally; re-export as `.wav` or `.mp3` and retry. |
 | **Batch Skipped All Files** | Every audio file already has a corresponding `*_notes.md`. | Rename or move existing `_notes.md` files if you intentionally want to regenerate notes. |

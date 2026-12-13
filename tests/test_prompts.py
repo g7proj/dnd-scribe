@@ -5,8 +5,12 @@ from __future__ import annotations
 from src.core.config_manager import PartyMember
 from src.core.prompts import (
     DEFAULT_SYSTEM_PROMPT,
+    extract_transcript_tail,
     format_party_info,
+    render_chunk_prompt,
+    render_synthesis_prompt,
     render_system_prompt,
+    split_summary_and_transcript,
 )
 
 
@@ -53,3 +57,42 @@ def test_render_blank_template_falls_back_to_default(
     assert "Structured Session Summary" in rendered
     assert "{party_info}" in DEFAULT_SYSTEM_PROMPT
     assert "- Denis: Resner (Paladin)" in rendered
+
+
+def test_split_summary_extract_tail_and_chunk_prompts(
+    sample_members: list[PartyMember],
+) -> None:
+    """Chunk prompts should include conditional off-topic overlap rules and tail lines."""
+    raw = (
+        "## 1. Structured Session Summary\n- Entered the crypt.\n\n"
+        "## 2. Cleaned Diarized Transcript\n"
+        "**[Gianluca - DM]:** The iron door creaks open.\n"
+        "**[Denis / Resner]:** I raise my shield.\n"
+    )
+    summary, transcript = split_summary_and_transcript(raw)
+    assert "Entered the crypt." in summary
+    assert "**[Denis / Resner]:** I raise my shield." in transcript
+
+    tail = extract_transcript_tail(transcript, max_lines=2)
+    assert "I raise my shield." in tail
+
+    prompt = render_chunk_prompt(
+        DEFAULT_SYSTEM_PROMPT,
+        sample_members,
+        chunk_index=2,
+        total_chunks=3,
+        overlap_seconds=60,
+        start_label="01:00:00",
+        end_label="02:00:00",
+        rolling_summary=summary,
+        previous_transcript_tail=tail,
+    )
+    assert "Part 2 of 3" in prompt
+    assert "first ~60 seconds" in prompt
+    assert "off-topic table chatter" in prompt
+    assert "I raise my shield." in prompt
+
+    synth_prompt = render_synthesis_prompt(sample_members, [summary, "Second part summary."])
+    assert "Segment 1" in synth_prompt
+    assert "Segment 2" in synth_prompt
+    assert "Do NOT generate or invent a transcript" in synth_prompt

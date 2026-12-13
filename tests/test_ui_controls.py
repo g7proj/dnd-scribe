@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.core.config_manager import CampaignPreset, PartyMember
+from src.core.config_manager import CampaignPreset, ChunkingConfig, PartyMember
 from src.core.gemini_client import ModelInfo
 from src.core.pipeline import PipelineStage, ProgressEvent
 from src.ui.components.log_panel import LogPanel
@@ -37,8 +37,19 @@ def test_settings_drawer_detached_updates_and_model_state() -> None:
         selected_model="",
         system_prompt="Custom prompt {party_info}",
         show_preview_models=True,
+        chunking=ChunkingConfig(
+            enabled=True,
+            chunk_duration_minutes=45,
+            overlap_seconds=60,
+            request_delay_seconds=65,
+        ),
     )
     assert drawer.show_preview_models is True
+    loaded_chunking = drawer.get_chunking_config()
+    assert loaded_chunking.enabled is True
+    assert loaded_chunking.chunk_duration_minutes == 45
+    assert loaded_chunking.overlap_seconds == 60
+    assert loaded_chunking.request_delay_seconds == 65
     drawer.set_loading_models(True, "Fetching...")
 
     models = [

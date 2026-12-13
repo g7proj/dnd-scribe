@@ -150,6 +150,17 @@ class CampaignPreset(BaseModel):
         return stripped
 
 
+class ChunkingConfig(BaseModel):
+    """Settings governing long-audio splitting and rate-limit pacing."""
+
+    enabled: bool = False
+    chunk_duration_minutes: int = Field(default=60, ge=10, le=180)
+    overlap_seconds: int = Field(default=60, ge=0, le=300)
+    request_delay_seconds: int = Field(default=65, ge=0, le=300)
+    max_rate_limit_retries: int = Field(default=2, ge=0, le=5)
+    silence_search_window_seconds: int = Field(default=90, ge=0, le=300)
+
+
 class AppConfig(BaseModel):
     """Top-level persisted application configuration."""
 
@@ -160,6 +171,20 @@ class AppConfig(BaseModel):
     active_preset: str | None = None
     presets: list[CampaignPreset] = Field(default_factory=list)
     last_input_dir: str | None = None
+    enable_chunking: bool = False
+    chunk_duration_minutes: int = Field(default=60, ge=10, le=180)
+    chunk_overlap_seconds: int = Field(default=60, ge=0, le=300)
+    request_delay_seconds: int = Field(default=65, ge=0, le=300)
+
+    @property
+    def chunking_config(self) -> ChunkingConfig:
+        """Build a ``ChunkingConfig`` reflecting persisted chunking settings."""
+        return ChunkingConfig(
+            enabled=self.enable_chunking,
+            chunk_duration_minutes=self.chunk_duration_minutes,
+            overlap_seconds=self.chunk_overlap_seconds,
+            request_delay_seconds=self.request_delay_seconds,
+        )
 
     @field_validator("api_key", "selected_model")
     @classmethod

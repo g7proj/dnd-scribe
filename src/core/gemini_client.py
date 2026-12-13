@@ -423,6 +423,39 @@ class GeminiClient:
                 except asyncio.TimeoutError:
                     pass
 
+    async def _generate_from_contents(
+        self,
+        model: str,
+        contents: list[Any],
+        *,
+        context: str,
+        empty_message: str,
+    ) -> str:
+        target_model = _normalize_model_id(model.strip())
+        if not target_model:
+            raise GeminiServiceError(
+                "No Gemini model selected.",
+                user_message="Please select a Gemini model in Settings before running.",
+            )
+
+        try:
+            response = await asyncio.to_thread(
+                lambda: self._client.models.generate_content(
+                    model=target_model,
+                    contents=contents,
+                )
+            )
+        except Exception as exc:
+            raise self._map_error(exc, f"{context} with '{target_model}'") from exc
+
+        text = str(getattr(response, "text", "") or "").strip()
+        if not text:
+            raise GeminiServiceError(
+                f"Model '{target_model}' returned an empty response.",
+                user_message=empty_message,
+            )
+        return text
+
     async def generate_session_notes(
         self,
         model: str,
@@ -432,7 +465,7 @@ class GeminiClient:
         """Generate structured Markdown notes from an active Gemini file and prompt.
 
         Args:
-            model: Gemini model identifier (for example ``"gemini-2.5-pro"``).
+            model: Gemini model identifier (for example ``"gemini-4-hydrogen"``).
             uploaded_file: Active remote file returned by ``wait_until_active``.
             prompt: Rendered prompt text including party roster details.
 
@@ -442,35 +475,37 @@ class GeminiClient:
         Raises:
             GeminiServiceError: If generation fails or returns empty text.
         """
-        target_model = _normalize_model_id(model.strip())
-        if not target_model:
-            raise GeminiServiceError(
-                "No Gemini model selected.",
-                user_message="Please select a Gemini model in Settings before running.",
-            )
-
         file_arg = (
             uploaded_file.raw_file
             if uploaded_file.raw_file is not None
             else uploaded_file.name
         )
-        try:
-            response = await asyncio.to_thread(
-                lambda: self._client.models.generate_content(
-                    model=target_model,
-                    contents=[file_arg, prompt],
-                )
-            )
-        except Exception as exc:
-            raise self._map_error(exc, f"Generating notes with '{target_model}'") from exc
+        return await self._generate_from_contents(
+            model,
+            [file_arg, prompt],
+            context="Generating notes",
+            empty_message="Gemini returned an empty response for this audio file.",
+        )
 
-        text = str(getattr(response, "text", "") or "").strip()
-        if not text:
-            raise GeminiServiceError(
-                f"Model '{target_model}' returned an empty response.",
-                user_message="Gemini returned an empty response for this audio file.",
-            )
-        return text
+    async def generate_text(self, model: str, prompt: str) -> str:
+        """Run text-only generation (for example, merging chunk summaries).
+
+        Args:
+            model: Gemini model identifier to invoke.
+            prompt: Rendered text prompt.
+
+        Returns:
+            Generated Markdown or text response.
+
+        Raises:
+            GeminiServiceError: If generation fails or returns empty text.
+        """
+        return await self._generate_from_contents(
+            model,
+            [prompt],
+            context="Synthesizing session summary",
+            empty_message="Gemini returned an empty summary synthesis response.",
+        )
 
     async def delete_file(self, file_name: str) -> None:
         """Delete an uploaded file from the Gemini Files API as best-effort cleanup.

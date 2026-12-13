@@ -265,10 +265,16 @@ async def test_error_mapping_and_secret_redaction(mock_genai_client: MagicMock) 
     mock_genai_client.models.generate_content.return_value = SimpleNamespace(text="   ")
     with pytest.raises(GeminiServiceError, match="empty response"):
         await client.generate_session_notes(
-            "gemini-2.5-pro",
+            "gemini-4-hydrogen",
             UploadedFileInfo(name="files/1", state="ACTIVE"),
             "Prompt",
         )
+
+    mock_genai_client.models.generate_content.return_value = SimpleNamespace(
+        text="## 1. Structured Session Summary\n- Unified."
+    )
+    merged = await client.generate_text("gemini-4-hydrogen", "Merge summaries")
+    assert "Unified." in merged
 
 
 async def test_delete_file_swallows_cleanup_errors(mock_genai_client: MagicMock) -> None:

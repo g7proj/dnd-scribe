@@ -8,7 +8,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.core.audio_converter import AudioConverter, is_supported_audio_file
+from src.core.audio_converter import (
+    AudioConverter,
+    choose_best_cut_point,
+    format_timestamp,
+    is_supported_audio_file,
+    parse_ffmpeg_duration,
+    parse_silence_intervals,
+)
 from src.core.exceptions import AudioConversionError
 
 
@@ -113,3 +120,97 @@ async def test_convert_to_mono_mp3_cancellation_terminates_process(
         await converter.convert_to_mono_mp3(sample_audio_file, tmp_path / "out")
 
     proc.terminate.assert_called_once()
+
+
+def test_ffmpeg_parsers_and_cut_point_selection() -> None:
+    """Duration, silence parsing, timestamp formatting, and cut selection should be accurate."""
+    stderr = (
+        "Input #0, mp3, from 'session.mp3':\n"
+        "  Duration: 02:15:30.50, start: 0.000000, bitrate: 64 kb/s\n"
+        "[silencedetect @ 0x1] silence_start: 12.0\n"
+        "[silencedetect @ 0x1] silence_end: 13.5 | silence_duration: 1.5\n"
+        "[silencedetect @ 0x1] silence_start: 40.0\n"
+        "[silencedetect @ 0x1] silence_end: 43.0 | silence_duration: 3.0\n"
+    )
+    assert parse_ffmpeg_duration(stderr) == pytest.approx(8130.5)
+    assert parse_ffmpeg_duration("no duration") is None
+
+    intervals = parse_silence_intervals(stderr)
+    assert intervals == [(12.0, 13.5), (40.0, 43.0)]
+
+    # Longest silence is (40.0, 43.0) -> midpoint 41.5 + window_offset 3510.0 = 3551.5
+    assert choose_best_cut_point(3600.0, intervals, 3510.0) == pytest.approx(3551.5)
+    assert choose_best_cut_point(3600.0, [], 3510.0) == pytest.approx(3600.0)
+
+    assert format_timestamp(45) == "00:45"
+    assert format_timestamp(3665) == "01:01:05"
+
+
+async def test_split_mp3_into_chunks_single_and_multi(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """split_mp3_into_chunks should skip splitting short files and add 60s overlap on splits."""
+    monkeypatch.setattr("imageio_ffmpeg.get_ffmpeg_exe", lambda: "/mock/bin/ffmpeg")
+    mp3 = tmp_path / "session.mp3"
+    mp3.write_bytes(b"MP3")
+
+    duration_str = "Duration: 00:45:00.00, bitrate: 64 kb/s"
+
+    async def fake_exec_short(*args: str, **kwargs: object) -> MagicMock:
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.communicate = AsyncMock(return_value=(b"", duration_str.encode()))
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec_short)
+    converter = AudioConverter()
+    short_chunks = await converter.split_mp3_into_chunks(
+        mp3,
+        tmp_path / "chunks_short",
+        chunk_duration_seconds=3600.0,
+        overlap_seconds=60.0,
+    )
+    assert len(short_chunks) == 1
+    assert short_chunks[0].path == mp3
+
+    # Long file: 2h 10m (7800s) -> split around 3600s on silence midpoint
+    long_duration = "Duration: 02:10:00.00, bitrate: 64 kb/s"
+    silence_log = (
+        "[silencedetect @ 0x1] silence_start: 80.0\n"
+        "[silencedetect @ 0x1] silence_end: 82.0 | silence_duration: 2.0\n"
+    )
+    slice_commands: list[tuple[str, ...]] = []
+
+    async def fake_exec_long(*args: str, **kwargs: object) -> MagicMock:
+        proc = MagicMock()
+        proc.returncode = 0
+        if "silencedetect=noise=-35dB:d=0.6" in args:
+            proc.communicate = AsyncMock(return_value=(b"", silence_log.encode()))
+        elif "-c" in args and "copy" in args:
+            slice_commands.append(args)
+            Path(args[-1]).write_bytes(b"SLICE")
+            proc.communicate = AsyncMock(return_value=(b"", b""))
+        else:
+            proc.communicate = AsyncMock(return_value=(b"", long_duration.encode()))
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec_long)
+    chunks = await converter.split_mp3_into_chunks(
+        mp3,
+        tmp_path / "chunks_long",
+        chunk_duration_seconds=3600.0,
+        overlap_seconds=60.0,
+        search_window_seconds=90.0,
+    )
+
+    assert len(chunks) == 3
+    assert chunks[0].start_seconds == 0.0
+    assert chunks[0].end_seconds == pytest.approx(3591.0)
+    assert chunks[1].content_start_seconds == pytest.approx(3591.0)
+    assert chunks[1].start_seconds == pytest.approx(3531.0)  # 60s overlap
+    assert chunks[1].end_seconds == pytest.approx(7182.0)
+    assert chunks[2].content_start_seconds == pytest.approx(7182.0)
+    assert chunks[2].start_seconds == pytest.approx(7122.0)  # 60s overlap
+    assert chunks[2].end_seconds == pytest.approx(7800.0)
+    assert len(slice_commands) == 3

@@ -6,9 +6,18 @@ from collections.abc import Awaitable, Callable
 
 import flet as ft
 
+from src.core.config_manager import ChunkingConfig
 from src.core.gemini_client import ModelInfo
 from src.core.prompts import DEFAULT_SYSTEM_PROMPT, PARTY_INFO_PLACEHOLDER
 from src.ui.theme import AppColors, safe_update
+
+
+def _parse_bounded_int(raw: str | None, default: int, min_val: int, max_val: int) -> int:
+    try:
+        parsed = int((raw or "").strip())
+    except ValueError:
+        return default
+    return max(min_val, min(max_val, parsed))
 
 
 class SettingsDrawer(ft.NavigationDrawer):
@@ -17,7 +26,7 @@ class SettingsDrawer(ft.NavigationDrawer):
     def __init__(
         self,
         *,
-        on_save_settings: Callable[[str, str, str, bool], Awaitable[None]],
+        on_save_settings: Callable[[str, str, str, bool, ChunkingConfig], Awaitable[None]],
         on_refresh_models: Callable[[str], Awaitable[None]],
         on_toggle_preview_models: Callable[[bool], None],
         on_close: Callable[[], Awaitable[None]],
@@ -26,7 +35,7 @@ class SettingsDrawer(ft.NavigationDrawer):
 
         Args:
             on_save_settings: Async callback receiving
-                ``(api_key, model_id, system_prompt, show_preview_models)``.
+                ``(api_key, model_id, system_prompt, show_preview_models, chunking)``.
             on_refresh_models: Async callback receiving the current API key to fetch models.
             on_toggle_preview_models: Callback invoked when preview/dated visibility toggles.
             on_close: Async callback invoked when the user closes the drawer.
@@ -73,6 +82,42 @@ class SettingsDrawer(ft.NavigationDrawer):
             color=AppColors.TEXT_MUTED,
         )
 
+        self._chunking_checkbox = ft.Checkbox(
+            label="Split long audio into chunks (Free Tier mode)",
+            value=False,
+            on_change=self._handle_chunking_toggle,
+        )
+        self._chunk_minutes_field = ft.TextField(
+            label="Chunk (min)",
+            value="60",
+            keyboard_type=ft.KeyboardType.NUMBER,
+            dense=True,
+            expand=True,
+        )
+        self._overlap_seconds_field = ft.TextField(
+            label="Overlap (sec)",
+            value="60",
+            keyboard_type=ft.KeyboardType.NUMBER,
+            dense=True,
+            expand=True,
+        )
+        self._delay_seconds_field = ft.TextField(
+            label="Cooldown (sec)",
+            value="65",
+            keyboard_type=ft.KeyboardType.NUMBER,
+            dense=True,
+            expand=True,
+        )
+        self._chunking_params_row = ft.Row(
+            controls=[
+                self._chunk_minutes_field,
+                self._overlap_seconds_field,
+                self._delay_seconds_field,
+            ],
+            spacing=8,
+            visible=False,
+        )
+
         self._prompt_field = ft.TextField(
             label="System Prompt Template",
             value=DEFAULT_SYSTEM_PROMPT,
@@ -89,12 +134,21 @@ class SettingsDrawer(ft.NavigationDrawer):
 
         advanced_tile = ft.ExpansionTile(
             title=ft.Text("Advanced Settings", weight=ft.FontWeight.W_600),
-            subtitle=ft.Text("Customize system prompt & placeholders", size=12),
+            subtitle=ft.Text("Free Tier chunking & custom system prompt", size=12),
             expanded=False,
             controls=[
                 ft.Container(
                     content=ft.Column(
                         controls=[
+                            self._chunking_checkbox,
+                            ft.Text(
+                                "Splits long audio at natural pauses with overlap, "
+                                "cooldown pacing, and automatic checkpoint resume.",
+                                size=11,
+                                color=AppColors.TEXT_MUTED,
+                            ),
+                            self._chunking_params_row,
+                            ft.Divider(color=AppColors.BORDER),
                             ft.Text(
                                 f"Use {PARTY_INFO_PLACEHOLDER} to inject the active Party Roster.",
                                 size=12,
@@ -171,6 +225,30 @@ class SettingsDrawer(ft.NavigationDrawer):
         """Return whether preview and dated model snapshots are currently enabled."""
         return bool(self._show_preview_checkbox.value)
 
+    def get_chunking_config(self) -> ChunkingConfig:
+        """Read and clamp current chunking inputs into a ``ChunkingConfig``."""
+        return ChunkingConfig(
+            enabled=bool(self._chunking_checkbox.value),
+            chunk_duration_minutes=_parse_bounded_int(
+                self._chunk_minutes_field.value,
+                60,
+                10,
+                180,
+            ),
+            overlap_seconds=_parse_bounded_int(
+                self._overlap_seconds_field.value,
+                60,
+                0,
+                300,
+            ),
+            request_delay_seconds=_parse_bounded_int(
+                self._delay_seconds_field.value,
+                65,
+                0,
+                300,
+            ),
+        )
+
     def load_values(
         self,
         *,
@@ -178,6 +256,7 @@ class SettingsDrawer(ft.NavigationDrawer):
         selected_model: str,
         system_prompt: str,
         show_preview_models: bool = False,
+        chunking: ChunkingConfig | None = None,
     ) -> None:
         """Populate drawer inputs from persisted configuration.
 
@@ -186,6 +265,7 @@ class SettingsDrawer(ft.NavigationDrawer):
             selected_model: Saved Gemini model identifier.
             system_prompt: Saved prompt template.
             show_preview_models: Whether preview and dated snapshots are shown.
+            chunking: Saved chunking and pacing configuration.
         """
         self._api_key_field.value = api_key
         if api_key.strip() != self._last_fetched_key:
@@ -199,6 +279,14 @@ class SettingsDrawer(ft.NavigationDrawer):
         self._model_dropdown.value = selected_model or None
         self._show_preview_checkbox.value = show_preview_models
         self._prompt_field.value = system_prompt or DEFAULT_SYSTEM_PROMPT
+
+        cfg = chunking or ChunkingConfig()
+        self._chunking_checkbox.value = cfg.enabled
+        self._chunk_minutes_field.value = str(cfg.chunk_duration_minutes)
+        self._overlap_seconds_field.value = str(cfg.overlap_seconds)
+        self._delay_seconds_field.value = str(cfg.request_delay_seconds)
+        self._chunking_params_row.visible = cfg.enabled
+
         safe_update(self)
 
     def set_models(self, models: list[ModelInfo], preferred_model: str = "") -> None:
@@ -274,12 +362,18 @@ class SettingsDrawer(ft.NavigationDrawer):
     def _handle_preview_toggle(self) -> None:
         self._on_toggle_preview_models(bool(self._show_preview_checkbox.value))
 
+    def _handle_chunking_toggle(self) -> None:
+        self._chunking_params_row.visible = bool(self._chunking_checkbox.value)
+        safe_update(self._chunking_params_row)
+        safe_update(self)
+
     async def _handle_save_click(self) -> None:
         api_key = (self._api_key_field.value or "").strip()
         model_id = (self._model_dropdown.value or "").strip()
         prompt = self._prompt_field.value or DEFAULT_SYSTEM_PROMPT
         show_preview = bool(self._show_preview_checkbox.value)
-        await self._on_save_settings(api_key, model_id, prompt, show_preview)
+        chunking = self.get_chunking_config()
+        await self._on_save_settings(api_key, model_id, prompt, show_preview, chunking)
 
     async def _handle_close_click(self) -> None:
         await self._on_close()

@@ -73,6 +73,10 @@ def test_load_defaults_and_env_fallback(
 
     assert config.api_key == "env-secret-123456"
     assert config.show_preview_models is False
+    assert config.enable_chunking is False
+    assert config.chunk_duration_minutes == 60
+    assert config.chunk_overlap_seconds == 60
+    assert config.request_delay_seconds == 65
     assert config.system_prompt == DEFAULT_SYSTEM_PROMPT
     assert config.presets == []
 
@@ -90,6 +94,10 @@ def test_save_and_load_roundtrip(
         api_key="AIzaSySavedKey12345",
         selected_model="gemini-4-hydrogen",
         show_preview_models=True,
+        enable_chunking=True,
+        chunk_duration_minutes=45,
+        chunk_overlap_seconds=60,
+        request_delay_seconds=70,
         active_preset="Curse of Strahd",
         presets=[preset],
         last_input_dir="C:/sessions",
@@ -101,6 +109,10 @@ def test_save_and_load_roundtrip(
     assert loaded.api_key == "AIzaSySavedKey12345"
     assert loaded.selected_model == "gemini-4-hydrogen"
     assert loaded.show_preview_models is True
+    assert loaded.chunking_config.enabled is True
+    assert loaded.chunking_config.chunk_duration_minutes == 45
+    assert loaded.chunking_config.overlap_seconds == 60
+    assert loaded.chunking_config.request_delay_seconds == 70
     assert loaded.active_preset == "Curse of Strahd"
     assert len(loaded.presets) == 1
     assert loaded.presets[0].members[1].character_name == "Resner"

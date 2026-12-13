@@ -25,7 +25,7 @@
 - **Single-File & Batch Folder Processing:** Transcribe a single recording (`.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) or point DnD Scribe at a session folder to batch-process recordings, automatically skipping files that already have a generated `*_notes.md`.
 - **Zero-Dependency Embedded Audio Conversion:** Uses `imageio-ffmpeg` (bundled `ffmpeg`) to convert any supported audio into mono 64 kbps MP3 inside a temporary directory before upload—no system `ffmpeg` installation required.
 - **Party Roster & Campaign Presets:** Manage your table's players, characters, classes/roles, and Dungeon Master flag in an interactive roster table, with support for saving and loading campaign presets.
-- **Hidden Advanced System Prompt Editor:** Customize the system prompt inside a collapsible **Advanced Settings** drawer with `{party_info}` placeholder injection and a one-click **Reset to Default** option.
+- **Hidden Advanced System Prompt & Free Tier Chunking:** Customize the system prompt inside a collapsible **Advanced Settings** drawer with `{party_info}` placeholder injection and **Reset to Default**, or enable **Free Tier Chunked Mode** (default **60 min** silence-aligned chunks, **60s** overlap, **65s** cooldown pacing, Map-Reduce summary synthesis, and automatic checkpoint resume).
 - **Non-Blocking Async Pipeline:** Audio conversion, upload, server processing polling, content generation, and temporary/remote cleanup run asynchronously with real-time progress logs.
 
 ---

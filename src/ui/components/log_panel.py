@@ -99,7 +99,11 @@ class LogPanel(ft.Container):
         elif event.stage == PipelineStage.COMPLETED:
             self._status_badge.color = AppColors.SUCCESS
             line_color = AppColors.SUCCESS
-        elif event.stage in (PipelineStage.SKIPPED, PipelineStage.CANCELLED):
+        elif event.stage in (
+            PipelineStage.SKIPPED,
+            PipelineStage.CANCELLED,
+            PipelineStage.WAITING,
+        ):
             self._status_badge.color = AppColors.WARNING
             line_color = AppColors.WARNING
         else:

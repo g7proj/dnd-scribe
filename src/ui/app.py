@@ -12,6 +12,7 @@ from src.core.audio_converter import SUPPORTED_AUDIO_EXTENSIONS
 from src.core.config_manager import (
     AppConfig,
     CampaignPreset,
+    ChunkingConfig,
     ConfigManager,
     PartyMember,
     SecretRedactingFilter,
@@ -123,6 +124,7 @@ class DnDScribeApp:
             selected_model=self._config.selected_model,
             system_prompt=self._config.system_prompt,
             show_preview_models=self._config.show_preview_models,
+            chunking=self._config.chunking_config,
         )
         self._main_view.set_selected_model_label(self._config.selected_model)
 
@@ -233,6 +235,7 @@ class DnDScribeApp:
         selected_model: str,
         system_prompt: str,
         show_preview_models: bool,
+        chunking: ChunkingConfig,
     ) -> None:
         cleaned_key = api_key.strip()
         cleaned_model = selected_model.strip()
@@ -244,6 +247,10 @@ class DnDScribeApp:
                 "selected_model": cleaned_model,
                 "system_prompt": system_prompt,
                 "show_preview_models": show_preview_models,
+                "enable_chunking": chunking.enabled,
+                "chunk_duration_minutes": chunking.chunk_duration_minutes,
+                "chunk_overlap_seconds": chunking.overlap_seconds,
+                "request_delay_seconds": chunking.request_delay_seconds,
             }
         )
         if not await self._persist_config(updated):
@@ -390,6 +397,7 @@ class DnDScribeApp:
                 prompt_template=self._config.system_prompt,
                 party_members=party_members,
                 skip_existing_in_batch=True,
+                chunking=self._config.chunking_config,
                 on_progress=on_progress,
                 cancel_event=self._cancel_event,
             )

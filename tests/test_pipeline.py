@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.core.audio_converter import AudioConverter
-from src.core.config_manager import PartyMember
+from src.core.audio_converter import AudioChunk, AudioConverter
+from src.core.config_manager import ChunkingConfig, PartyMember
 from src.core.exceptions import AudioConversionError, RateLimitError
 from src.core.gemini_client import GeminiClient
 from src.core.pipeline import (
@@ -216,3 +217,205 @@ async def test_pipeline_halts_batch_on_rate_limit_and_handles_cancel(
     )
     assert summary.cancelled is True
     assert summary.processed == 0
+
+
+async def test_pipeline_chunked_map_reduce_and_resume(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Chunked run should stitch transcripts, synthesize summary, clean files, and resume."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    async def fake_split(
+        mp3_path: Path,
+        output_dir: Path,
+        **_kwargs: object,
+    ) -> list[AudioChunk]:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        p1 = output_dir / "part_01.mp3"
+        p2 = output_dir / "part_02.mp3"
+        p1.write_bytes(b"P1")
+        p2.write_bytes(b"P2")
+        return [
+            AudioChunk(
+                index=1,
+                total_chunks=2,
+                path=p1,
+                start_seconds=0.0,
+                content_start_seconds=0.0,
+                end_seconds=3600.0,
+            ),
+            AudioChunk(
+                index=2,
+                total_chunks=2,
+                path=p2,
+                start_seconds=3540.0,
+                content_start_seconds=3600.0,
+                end_seconds=7200.0,
+            ),
+        ]
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    converter.split_mp3_into_chunks = AsyncMock(side_effect=fake_split)
+
+    class DailyLimitError(Exception):
+        code = 429
+        status = "RESOURCE_EXHAUSTED"
+
+    # First run: chunk 1 succeeds, chunk 2 hits daily RPD quota -> checkpoint saved!
+    mock_genai_client.models.generate_content.side_effect = [
+        SimpleNamespace(
+            text=(
+                "## 1. Structured Session Summary\n- Met Eldrin.\n\n"
+                "## 2. Cleaned Diarized Transcript\n**[Denis / Resner]:** Hail, Eldrin!"
+            )
+        ),
+        DailyLimitError("Requests per day quota exceeded (RPD)"),
+    ]
+
+    ckpt_dir = tmp_path / "ckpts"
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(
+        gemini_client=gemini,
+        audio_converter=converter,
+        checkpoint_dir=ckpt_dir,
+    )
+    chunk_cfg = ChunkingConfig(
+        enabled=True,
+        chunk_duration_minutes=60,
+        overlap_seconds=60,
+        request_delay_seconds=0,
+        max_rate_limit_retries=2,
+    )
+
+    with pytest.raises(RateLimitError):
+        await pipeline.run(
+            sample_audio_file,
+            model="gemini-4-hydrogen",
+            prompt_template="Roster:\n{party_info}",
+            party_members=sample_members,
+            chunking=chunk_cfg,
+        )
+
+    assert len(list(ckpt_dir.glob("*.json"))) == 1
+    assert mock_genai_client.files.delete.call_count == 2
+
+    # Second run: chunk 1 is resumed from checkpoint, chunk 2 + synthesis run!
+    captured_prompts: list[str] = []
+
+    def generate_resume(*, model: str, contents: list[object]) -> SimpleNamespace:
+        prompt_text = str(contents[-1])
+        captured_prompts.append(prompt_text)
+        if len(captured_prompts) == 1:
+            return SimpleNamespace(
+                text=(
+                    "## 1. Structured Session Summary\n- Entered vault.\n\n"
+                    "## 2. Cleaned Diarized Transcript\n**[Zac / Speranza]:** Watch the traps!"
+                )
+            )
+        return SimpleNamespace(
+            text="## 1. Structured Session Summary\n- Met Eldrin and entered vault."
+        )
+
+    mock_genai_client.models.generate_content.side_effect = generate_resume
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        prompt_template="Roster:\n{party_info}",
+        party_members=sample_members,
+        chunking=chunk_cfg,
+    )
+
+    assert summary.processed == 1
+    assert len(captured_prompts) == 2  # Chunk 2 + Synthesis (Chunk 1 skipped via checkpoint!)
+    assert "Hail, Eldrin!" in captured_prompts[0]
+    assert "Met Eldrin." in captured_prompts[0]
+    assert list(ckpt_dir.glob("*.json")) == []  # Checkpoint cleaned up on completion
+
+    output_text = get_output_markdown_path(sample_audio_file).read_text(encoding="utf-8")
+    assert "Met Eldrin and entered vault." in output_text
+    assert "### Part 1 (00:00 - 01:00:00)" in output_text
+    assert "### Part 2 (01:00:00 - 02:00:00)" in output_text
+    assert "**[Denis / Resner]:** Hail, Eldrin!" in output_text
+    assert "**[Zac / Speranza]:** Watch the traps!" in output_text
+
+
+async def test_pipeline_retries_transient_rate_limit(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Transient per-minute 429 should retry and succeed without failing the session."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+
+    class TransientLimitError(Exception):
+        code = 429
+        status = "RESOURCE_EXHAUSTED"
+
+    mock_genai_client.models.generate_content.side_effect = [
+        TransientLimitError("Per-minute TPM limit exceeded"),
+        SimpleNamespace(text="# Recovered Notes\n\nSuccess after retry."),
+    ]
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(
+        gemini_client=gemini,
+        audio_converter=converter,
+        checkpoint_dir=tmp_path / "ckpts_retry",
+    )
+
+    # Short file with chunking disabled/enabled (0s delay patched for instant test)
+    chunk_cfg = ChunkingConfig(
+        enabled=False,
+        request_delay_seconds=0,
+        max_rate_limit_retries=1,
+    )
+    # Note: when enabled=False, single-file mode uses chunking=None/0 retries unless enabled;
+    # test with chunking.enabled=True and a short <= 60m single-chunk file:
+    converter.split_mp3_into_chunks = AsyncMock(
+        return_value=[
+            AudioChunk(
+                index=1,
+                total_chunks=1,
+                path=tmp_path / "dummy.mp3",
+                start_seconds=0.0,
+                content_start_seconds=0.0,
+                end_seconds=1200.0,
+            )
+        ]
+    )
+    chunk_cfg = chunk_cfg.model_copy(update={"enabled": True})
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        prompt_template="{party_info}",
+        party_members=sample_members,
+        chunking=chunk_cfg,
+    )
+
+    assert summary.processed == 1
+    assert "Recovered Notes" in get_output_markdown_path(sample_audio_file).read_text(
+        encoding="utf-8"
+    )

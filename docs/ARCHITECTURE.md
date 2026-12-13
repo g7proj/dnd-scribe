@@ -93,6 +93,13 @@ flowchart TD
     G --> J
 ```
 
+### Long Audio Chunking (Free Tier Mode)
+When `ChunkingConfig.enabled` is `True` and the normalized MP3 exceeds `chunk_duration_minutes` (default `60` min):
+1. **Silence-Aligned Splitting:** `AudioConverter.split_mp3_into_chunks()` runs `ffmpeg silencedetect` within `±90s` of each target boundary and slices via stream copy (`-c copy`), adding `overlap_seconds` (`60s` default) lead-in to parts `2..N`.
+2. **Conditional Continuity Hand-off:** `render_chunk_prompt()` passes a rolling summary plus the trailing lines of Part `N-1`, instructing Gemini to skip lines already transcribed while safely ignoring off-topic table chatter in the overlap window.
+3. **Cooldown Pacing, Retries & Checkpoints:** `TranscriptionPipeline` waits `request_delay_seconds` (`65s` default) between API calls, retries transient per-minute `429` errors, and saves each completed `ChunkCheckpointEntry` under `platformdirs.user_cache_dir("dnd-scribe", appauthor=False)/checkpoints/` so daily RPD limits or interruptions resume cleanly.
+4. **Map-Reduce Synthesis:** After all chunks complete, `GeminiClient.generate_text()` merges per-chunk summaries into one unified `Structured Session Summary`, and the cleaned transcripts are stitched in chronological order before deleting the checkpoint.
+
 ### Key Pipeline Guarantees
 - **Supported Extensions:** `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg` (case-insensitive).
 - **Audio Normalization:** Always transcodes to mono (`-ac 1`), 64 kbps (`-b:a 64k`) MP3 in a unique temporary directory via `tempfile.TemporaryDirectory` so source audio files are never mutated.
@@ -127,7 +134,8 @@ Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` an
 | :--- | :--- | :--- |
 | `PartyMember` | `player_name: str`, `character_name: str`, `role_or_class: str`, `is_dm: bool` | Represents one participant at the table. |
 | `CampaignPreset` | `name: str`, `members: list[PartyMember]` | Named party roster preset for quick campaign switching. |
-| `AppConfig` | `api_key: str`, `selected_model: str`, `show_preview_models: bool`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `last_input_dir: str \| None` | Persisted application settings and presets. |
+| `ChunkingConfig` | `enabled: bool`, `chunk_duration_minutes: int`, `overlap_seconds: int`, `request_delay_seconds: int`, `max_rate_limit_retries: int`, `silence_search_window_seconds: int` | Long-audio splitting and Free Tier rate-limit pacing parameters. |
+| `AppConfig` | `api_key: str`, `selected_model: str`, `show_preview_models: bool`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `last_input_dir: str \| None`, `enable_chunking: bool`, `chunk_duration_minutes: int`, `chunk_overlap_seconds: int`, `request_delay_seconds: int` | Persisted application settings and presets. |
 
 ### Security & Secret Handling
 - `GEMINI_API_KEY` is never hardcoded or emitted in logs (`AppConfig.__repr__` / `__str__` use `mask_api_key()`, and `SecretRedactingFilter` scrubs active secrets from all Python `logging` records).
