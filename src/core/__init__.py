@@ -25,7 +25,17 @@ from src.core.exceptions import (
     PipelineCancelledError,
     RateLimitError,
 )
-from src.core.gemini_client import GeminiClient, ModelInfo, UploadedFileInfo
+from src.core.gemini_client import (
+    MIN_GEMINI_MAJOR_VERSION,
+    MIN_TRANSCRIPTION_INPUT_TOKENS,
+    GeminiClient,
+    ModelInfo,
+    UploadedFileInfo,
+    filter_transcription_models,
+    is_preview_or_dated_model,
+    is_suitable_transcription_model,
+    parse_gemini_version,
+)
 from src.core.pipeline import (
     BatchSummary,
     FileResult,
@@ -58,6 +68,8 @@ __all__ = [
     "GeminiClient",
     "GeminiError",
     "GeminiServiceError",
+    "MIN_GEMINI_MAJOR_VERSION",
+    "MIN_TRANSCRIPTION_INPUT_TOKENS",
     "ModelInfo",
     "PARTY_INFO_PLACEHOLDER",
     "PartyMember",
@@ -70,10 +82,14 @@ __all__ = [
     "TranscriptionPipeline",
     "UploadedFileInfo",
     "discover_audio_files",
+    "filter_transcription_models",
     "format_party_info",
     "get_output_markdown_path",
+    "is_preview_or_dated_model",
+    "is_suitable_transcription_model",
     "is_supported_audio_file",
     "mask_api_key",
+    "parse_gemini_version",
     "redact_secret",
     "render_system_prompt",
 ]

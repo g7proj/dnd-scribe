@@ -22,7 +22,7 @@ from src.core.exceptions import (
     DnDScribeError,
     RateLimitError,
 )
-from src.core.gemini_client import GeminiClient
+from src.core.gemini_client import GeminiClient, ModelInfo, filter_transcription_models
 from src.core.pipeline import BatchSummary, ProgressEvent, TranscriptionPipeline
 from src.ui.components.log_panel import LogPanel
 from src.ui.components.roster_table import RosterTable
@@ -49,6 +49,7 @@ class DnDScribeApp:
         self._selected_input_path: Path | None = None
         self._cancel_event: asyncio.Event | None = None
         self._is_running = False
+        self._all_fetched_models: list[ModelInfo] = []
 
         self._secret_filter = SecretRedactingFilter()
         logging.getLogger().addFilter(self._secret_filter)
@@ -65,6 +66,7 @@ class DnDScribeApp:
         self._settings_drawer = SettingsDrawer(
             on_save_settings=self._handle_save_settings,
             on_refresh_models=self._handle_refresh_models,
+            on_toggle_preview_models=self._handle_toggle_preview_models,
             on_close=self._close_settings_drawer,
         )
         self._main_view = MainView(
@@ -120,6 +122,7 @@ class DnDScribeApp:
             api_key=self._config.api_key,
             selected_model=self._config.selected_model,
             system_prompt=self._config.system_prompt,
+            show_preview_models=self._config.show_preview_models,
         )
         self._main_view.set_selected_model_label(self._config.selected_model)
 
@@ -177,16 +180,49 @@ class DnDScribeApp:
             self._page.update()
             return
 
-        self._settings_drawer.set_models(models, preferred_model=self._config.selected_model)
-        if models:
+        self._all_fetched_models = models
+        self._apply_model_filter(
+            include_preview=self._settings_drawer.show_preview_models
+        )
+
+    def _handle_toggle_preview_models(self, show_preview: bool) -> None:
+        if self._all_fetched_models:
+            self._apply_model_filter(include_preview=show_preview)
+
+    def _apply_model_filter(self, *, include_preview: bool) -> None:
+        visible_models = filter_transcription_models(
+            self._all_fetched_models,
+            include_preview_and_dated=include_preview,
+        )
+        all_compatible = filter_transcription_models(
+            self._all_fetched_models,
+            include_preview_and_dated=True,
+        )
+        hidden_preview_count = max(0, len(all_compatible) - len(visible_models))
+
+        self._settings_drawer.set_models(
+            visible_models,
+            preferred_model=self._config.selected_model,
+        )
+        if visible_models:
+            if not include_preview and hidden_preview_count > 0:
+                status = (
+                    f"Showing {len(visible_models)} Gemini 4+ models "
+                    f"({hidden_preview_count} preview/dated hidden)."
+                )
+            else:
+                status = f"Showing {len(visible_models)} Gemini 4+ models."
+            self._settings_drawer.set_loading_models(False, status)
+        elif not include_preview and hidden_preview_count > 0:
             self._settings_drawer.set_loading_models(
                 False,
-                f"Loaded {len(models)} generateContent-capable models.",
+                f"No stable Gemini 4+ models found ({hidden_preview_count} preview/dated "
+                "available — enable 'Show preview & dated models').",
             )
         else:
             self._settings_drawer.set_loading_models(
                 False,
-                "No generateContent models were returned for this key.",
+                "No compatible Gemini 4+ models were returned for this key.",
                 is_error=True,
             )
         self._page.update()
@@ -196,6 +232,7 @@ class DnDScribeApp:
         api_key: str,
         selected_model: str,
         system_prompt: str,
+        show_preview_models: bool,
     ) -> None:
         cleaned_key = api_key.strip()
         cleaned_model = selected_model.strip()
@@ -206,6 +243,7 @@ class DnDScribeApp:
                 "api_key": cleaned_key,
                 "selected_model": cleaned_model,
                 "system_prompt": system_prompt,
+                "show_preview_models": show_preview_models,
             }
         )
         if not await self._persist_config(updated):

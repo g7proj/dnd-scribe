@@ -155,6 +155,7 @@ class AppConfig(BaseModel):
 
     api_key: str = ""
     selected_model: str = ""
+    show_preview_models: bool = False
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     active_preset: str | None = None
     presets: list[CampaignPreset] = Field(default_factory=list)

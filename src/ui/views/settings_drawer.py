@@ -17,19 +17,23 @@ class SettingsDrawer(ft.NavigationDrawer):
     def __init__(
         self,
         *,
-        on_save_settings: Callable[[str, str, str], Awaitable[None]],
+        on_save_settings: Callable[[str, str, str, bool], Awaitable[None]],
         on_refresh_models: Callable[[str], Awaitable[None]],
+        on_toggle_preview_models: Callable[[bool], None],
         on_close: Callable[[], Awaitable[None]],
     ) -> None:
         """Initialize the Settings drawer.
 
         Args:
-            on_save_settings: Async callback receiving ``(api_key, model_id, system_prompt)``.
+            on_save_settings: Async callback receiving
+                ``(api_key, model_id, system_prompt, show_preview_models)``.
             on_refresh_models: Async callback receiving the current API key to fetch models.
+            on_toggle_preview_models: Callback invoked when preview/dated visibility toggles.
             on_close: Async callback invoked when the user closes the drawer.
         """
         self._on_save_settings = on_save_settings
         self._on_refresh_models = on_refresh_models
+        self._on_toggle_preview_models = on_toggle_preview_models
         self._on_close = on_close
         self._has_loaded_models = False
         self._last_fetched_key = ""
@@ -57,6 +61,11 @@ class SettingsDrawer(ft.NavigationDrawer):
             width=410,
             menu_width=410,
             menu_height=320,
+        )
+        self._show_preview_checkbox = ft.Checkbox(
+            label="Show preview & dated models",
+            value=False,
+            on_change=self._handle_preview_toggle,
         )
         self._status_text = ft.Text(
             "",
@@ -134,6 +143,7 @@ class SettingsDrawer(ft.NavigationDrawer):
                         spacing=10,
                     ),
                     self._model_dropdown,
+                    self._show_preview_checkbox,
                     self._status_text,
                     advanced_tile,
                     ft.Container(height=8),
@@ -156,12 +166,18 @@ class SettingsDrawer(ft.NavigationDrawer):
         """Return ``True`` when at least one model has been loaded from the API."""
         return self._has_loaded_models
 
+    @property
+    def show_preview_models(self) -> bool:
+        """Return whether preview and dated model snapshots are currently enabled."""
+        return bool(self._show_preview_checkbox.value)
+
     def load_values(
         self,
         *,
         api_key: str,
         selected_model: str,
         system_prompt: str,
+        show_preview_models: bool = False,
     ) -> None:
         """Populate drawer inputs from persisted configuration.
 
@@ -169,6 +185,7 @@ class SettingsDrawer(ft.NavigationDrawer):
             api_key: Saved Gemini API key.
             selected_model: Saved Gemini model identifier.
             system_prompt: Saved prompt template.
+            show_preview_models: Whether preview and dated snapshots are shown.
         """
         self._api_key_field.value = api_key
         if api_key.strip() != self._last_fetched_key:
@@ -180,6 +197,7 @@ class SettingsDrawer(ft.NavigationDrawer):
                 ft.dropdown.Option(key=selected_model, text=selected_model)
             )
         self._model_dropdown.value = selected_model or None
+        self._show_preview_checkbox.value = show_preview_models
         self._prompt_field.value = system_prompt or DEFAULT_SYSTEM_PROMPT
         safe_update(self)
 
@@ -253,11 +271,15 @@ class SettingsDrawer(ft.NavigationDrawer):
             self._last_fetched_key = api_key
         await self._on_refresh_models(api_key)
 
+    def _handle_preview_toggle(self) -> None:
+        self._on_toggle_preview_models(bool(self._show_preview_checkbox.value))
+
     async def _handle_save_click(self) -> None:
         api_key = (self._api_key_field.value or "").strip()
         model_id = (self._model_dropdown.value or "").strip()
         prompt = self._prompt_field.value or DEFAULT_SYSTEM_PROMPT
-        await self._on_save_settings(api_key, model_id, prompt)
+        show_preview = bool(self._show_preview_checkbox.value)
+        await self._on_save_settings(api_key, model_id, prompt, show_preview)
 
     async def _handle_close_click(self) -> None:
         await self._on_close()

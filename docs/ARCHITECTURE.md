@@ -105,7 +105,7 @@ flowchart TD
 
 `src/core/gemini_client.py` encapsulates all `google.genai` SDK calls:
 
-- **Dynamic Model Discovery:** `GeminiClient.list_generate_content_models()` materializes the `client.models.list()` pager off the event loop via `asyncio.to_thread`, filters models supporting `"generateContent"` (checking `supported_actions` with `supported_generation_methods` fallback), and sorts Gemini models first for the UI dropdown.
+- **Dynamic Model Discovery & Smart Filtering:** `GeminiClient.list_generate_content_models()` materializes the `client.models.list()` pager off the event loop via `asyncio.to_thread` and filters models supporting `"generateContent"` (checking `supported_actions` with `supported_generation_methods` fallback). `filter_transcription_models()` then applies `parse_gemini_version()` and `is_preview_or_dated_model()` to retain only **Gemini 4+** models with at least `100,000` input tokens, excluding image/TTS/live-audio/robotics/embedding modalities, sorting newest versions first, and hiding preview/experimental/dated/deprecated builds unless the user enables **Show preview & dated models**.
 - **Files API Upload & Polling:** `GeminiClient.upload_audio()` uploads the temporary MP3 via `asyncio.to_thread`, and `GeminiClient.wait_until_active()` polls `client.files.get(name=...)` while state is `PROCESSING`, supporting `asyncio.Event` cancellation (`PipelineCancelledError`).
 - **Error Mapping:** Translates SDK and HTTP errors into typed domain exceptions (`src/core/exceptions.py`):
   - Quota / Rate-limit errors (`429` / `RESOURCE_EXHAUSTED`) -> `RateLimitError`
@@ -127,7 +127,7 @@ Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` an
 | :--- | :--- | :--- |
 | `PartyMember` | `player_name: str`, `character_name: str`, `role_or_class: str`, `is_dm: bool` | Represents one participant at the table. |
 | `CampaignPreset` | `name: str`, `members: list[PartyMember]` | Named party roster preset for quick campaign switching. |
-| `AppConfig` | `api_key: str`, `selected_model: str`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `last_input_dir: str \| None` | Persisted application settings and presets. |
+| `AppConfig` | `api_key: str`, `selected_model: str`, `show_preview_models: bool`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `last_input_dir: str \| None` | Persisted application settings and presets. |
 
 ### Security & Secret Handling
 - `GEMINI_API_KEY` is never hardcoded or emitted in logs (`AppConfig.__repr__` / `__str__` use `mask_api_key()`, and `SecretRedactingFilter` scrubs active secrets from all Python `logging` records).

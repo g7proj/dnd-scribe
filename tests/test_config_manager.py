@@ -72,6 +72,7 @@ def test_load_defaults_and_env_fallback(
     config = manager.load()
 
     assert config.api_key == "env-secret-123456"
+    assert config.show_preview_models is False
     assert config.system_prompt == DEFAULT_SYSTEM_PROMPT
     assert config.presets == []
 
@@ -87,7 +88,8 @@ def test_save_and_load_roundtrip(
     preset = CampaignPreset(name="Curse of Strahd", members=sample_members)
     cfg = AppConfig(
         api_key="AIzaSySavedKey12345",
-        selected_model="gemini-2.5-pro",
+        selected_model="gemini-4-hydrogen",
+        show_preview_models=True,
         active_preset="Curse of Strahd",
         presets=[preset],
         last_input_dir="C:/sessions",
@@ -97,7 +99,8 @@ def test_save_and_load_roundtrip(
     loaded = manager.load()
 
     assert loaded.api_key == "AIzaSySavedKey12345"
-    assert loaded.selected_model == "gemini-2.5-pro"
+    assert loaded.selected_model == "gemini-4-hydrogen"
+    assert loaded.show_preview_models is True
     assert loaded.active_preset == "Curse of Strahd"
     assert len(loaded.presets) == 1
     assert loaded.presets[0].members[1].character_name == "Resner"

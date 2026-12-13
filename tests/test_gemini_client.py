@@ -15,7 +15,14 @@ from src.core.exceptions import (
     PipelineCancelledError,
     RateLimitError,
 )
-from src.core.gemini_client import GeminiClient, UploadedFileInfo
+from src.core.gemini_client import (
+    GeminiClient,
+    ModelInfo,
+    UploadedFileInfo,
+    filter_transcription_models,
+    is_preview_or_dated_model,
+    parse_gemini_version,
+)
 
 
 def test_empty_api_key_raises_authentication_error() -> None:
@@ -53,6 +60,124 @@ async def test_list_generate_content_models_filters_correctly(
 
     assert [m.id for m in models] == ["gemini-2.5-pro", "gemma-3-27b-it"]
     assert models[0].display_name == "Gemini 2.5 Pro"
+
+
+def test_parse_gemini_version() -> None:
+    """Version parser should extract major/minor versions for Gemini models only."""
+    assert parse_gemini_version("gemini-4-hydrogen") == (4, 0)
+    assert parse_gemini_version("gemini-4.5-pro") == (4, 5)
+    assert parse_gemini_version("gemini-2.5-pro") == (2, 5)
+    assert parse_gemini_version("nano-banana-pro-preview") is None
+    assert parse_gemini_version("gemma-3-27b-it") is None
+
+
+def test_is_preview_or_dated_model() -> None:
+    """Preview, experimental, dated, and pinned revision IDs should be detected."""
+    assert is_preview_or_dated_model("gemini-4-hydrogen") is False
+    assert is_preview_or_dated_model("gemini-4-neon") is False
+    assert is_preview_or_dated_model("gemini-4.5-pro") is False
+
+    assert is_preview_or_dated_model("gemini-4-hydrogen-preview") is True
+    assert is_preview_or_dated_model("gemini-4-hydrogen-001") is True
+    assert is_preview_or_dated_model("gemini-4-hydrogen-05-2026") is True
+    assert is_preview_or_dated_model("gemini-4-exp") is True
+
+
+def test_filter_transcription_models_defaults_to_stable_gemini_4_plus() -> None:
+    """Default filter should keep only stable, transcription-capable Gemini 4+ models."""
+    candidates = [
+        ModelInfo(
+            id="nano-banana-pro-preview",
+            name="models/nano-banana-pro-preview",
+            display_name="Nano Banana Pro Preview",
+            input_token_limit=32000,
+        ),
+        ModelInfo(
+            id="gemma-3-27b-it",
+            name="models/gemma-3-27b-it",
+            display_name="Gemma 3 27B",
+            input_token_limit=128000,
+        ),
+        ModelInfo(
+            id="gemini-2.5-pro",
+            name="models/gemini-2.5-pro",
+            display_name="Gemini 2.5 Pro",
+            input_token_limit=2000000,
+        ),
+        ModelInfo(
+            id="gemini-3-pro",
+            name="models/gemini-3-pro",
+            display_name="Gemini 3 Pro",
+            input_token_limit=2000000,
+        ),
+        ModelInfo(
+            id="gemini-4-image",
+            name="models/gemini-4-image",
+            display_name="Gemini 4 Image",
+            input_token_limit=1000000,
+        ),
+        ModelInfo(
+            id="gemini-4-tts",
+            name="models/gemini-4-tts",
+            display_name="Gemini 4 TTS",
+            input_token_limit=1000000,
+        ),
+        ModelInfo(
+            id="gemini-4-native-audio",
+            name="models/gemini-4-native-audio",
+            display_name="Gemini 4 Native Audio",
+            input_token_limit=1000000,
+        ),
+        ModelInfo(
+            id="gemini-4-tiny",
+            name="models/gemini-4-tiny",
+            display_name="Gemini 4 Tiny",
+            input_token_limit=32000,
+        ),
+        ModelInfo(
+            id="gemini-4-old",
+            name="models/gemini-4-old",
+            display_name="Gemini 4 Old",
+            description="This model is deprecated.",
+            input_token_limit=1000000,
+        ),
+        ModelInfo(
+            id="gemini-4-hydrogen-preview",
+            name="models/gemini-4-hydrogen-preview",
+            display_name="Gemini 4 Hydrogen Preview",
+            input_token_limit=1000000,
+        ),
+        ModelInfo(
+            id="gemini-4-hydrogen-001",
+            name="models/gemini-4-hydrogen-001",
+            display_name="Gemini 4 Hydrogen 001",
+            input_token_limit=1000000,
+        ),
+        ModelInfo(
+            id="gemini-4-hydrogen",
+            name="models/gemini-4-hydrogen",
+            display_name="Gemini 4 Hydrogen",
+            input_token_limit=1000000,
+        ),
+        ModelInfo(
+            id="gemini-4.5-pro",
+            name="models/gemini-4.5-pro",
+            display_name="Gemini 4.5 Pro",
+            input_token_limit=2000000,
+        ),
+    ]
+
+    stable_only = filter_transcription_models(candidates)
+    assert [m.id for m in stable_only] == ["gemini-4.5-pro", "gemini-4-hydrogen"]
+
+    with_preview = filter_transcription_models(candidates, include_preview_and_dated=True)
+    assert [m.id for m in with_preview] == [
+        "gemini-4.5-pro",
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen-001",
+        "gemini-4-hydrogen-preview",
+        "gemini-4-old",
+    ]
 
 
 async def test_upload_poll_generate_and_delete(

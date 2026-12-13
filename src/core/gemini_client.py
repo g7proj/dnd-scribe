@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,21 @@ from src.core.exceptions import (
 
 logger = logging.getLogger(__name__)
 
+MIN_GEMINI_MAJOR_VERSION: int = 4
+MIN_TRANSCRIPTION_INPUT_TOKENS: int = 100_000
+
+_GEMINI_VERSION_PATTERN = re.compile(r"^gemini-(\d+)(?:\.(\d+))?(?:-|$)", re.IGNORECASE)
+_PREVIEW_OR_DATED_PATTERNS = (
+    re.compile(r"(?:^|-)(?:preview|exp|alpha|beta)(?:-|$)"),
+    re.compile(r"-\d{2}-\d{2,4}(?:-|$)"),
+    re.compile(r"-\d{4}-\d{2}(?:-\d{2})?(?:-|$)"),
+    re.compile(r"-\d{3,4}$"),
+)
+_UNSUITABLE_MODALITY_PATTERN = re.compile(
+    r"(?:^|[-_\s])(?:image|imagen|veo|tts|native-audio|robotics|computer-use|"
+    r"embedding|vision|customtools|live)(?:$|[-_\s])"
+)
+
 
 class ModelInfo(BaseModel):
     """Metadata for a Gemini model supporting content generation."""
@@ -31,7 +47,116 @@ class ModelInfo(BaseModel):
     id: str
     name: str
     display_name: str
+    description: str = ""
     input_token_limit: int | None = None
+
+
+def parse_gemini_version(model_id: str) -> tuple[int, int] | None:
+    """Extract ``(major, minor)`` version numbers from a Gemini model ID.
+
+    Args:
+        model_id: Normalized model identifier (without leading ``models/``).
+
+    Returns:
+        ``(major, minor)`` tuple when ``model_id`` starts with ``gemini-<N>``, else ``None``.
+    """
+    match = _GEMINI_VERSION_PATTERN.match(model_id.strip())
+    if not match:
+        return None
+    major = int(match.group(1))
+    minor = int(match.group(2)) if match.group(2) is not None else 0
+    return (major, minor)
+
+
+def is_preview_or_dated_model(model_id: str) -> bool:
+    """Return ``True`` when ``model_id`` identifies a preview, experimental, or dated build.
+
+    Args:
+        model_id: Normalized model identifier.
+
+    Returns:
+        ``True`` for preview, experimental, dated snapshot, or pinned revision IDs.
+    """
+    lowered = model_id.strip().lower()
+    return any(pattern.search(lowered) for pattern in _PREVIEW_OR_DATED_PATTERNS)
+
+
+def is_suitable_transcription_model(
+    model: ModelInfo,
+    *,
+    min_major_version: int = MIN_GEMINI_MAJOR_VERSION,
+    include_preview_and_dated: bool = False,
+) -> bool:
+    """Determine whether a Gemini model is suitable for long audio transcription.
+
+    Args:
+        model: Candidate model metadata returned by ``list_generate_content_models()``.
+        min_major_version: Minimum Gemini major version (defaults to ``4``).
+        include_preview_and_dated: Whether preview, experimental, dated, or deprecated
+            builds should be included.
+
+    Returns:
+        ``True`` if the model satisfies version, modality, context, and stability checks.
+    """
+    version = parse_gemini_version(model.id)
+    if version is None or version[0] < min_major_version:
+        return False
+
+    searchable = f"{model.id} {model.display_name}".lower()
+    if _UNSUITABLE_MODALITY_PATTERN.search(searchable):
+        return False
+
+    if not include_preview_and_dated and "deprecated" in model.description.lower():
+        return False
+
+    if (
+        model.input_token_limit is not None
+        and model.input_token_limit < MIN_TRANSCRIPTION_INPUT_TOKENS
+    ):
+        return False
+
+    return include_preview_and_dated or not is_preview_or_dated_model(model.id)
+
+
+def filter_transcription_models(
+    models: Sequence[ModelInfo],
+    *,
+    min_major_version: int = MIN_GEMINI_MAJOR_VERSION,
+    include_preview_and_dated: bool = False,
+) -> list[ModelInfo]:
+    """Filter and sort models suitable for TTRPG session transcription.
+
+    Args:
+        models: Full list of ``generateContent`` models.
+        min_major_version: Minimum Gemini major version (defaults to ``4``).
+        include_preview_and_dated: Whether to include preview, experimental, or dated models.
+
+    Returns:
+        Filtered list sorted with newest Gemini versions and stable releases first.
+    """
+    filtered = [
+        model
+        for model in models
+        if is_suitable_transcription_model(
+            model,
+            min_major_version=min_major_version,
+            include_preview_and_dated=include_preview_and_dated,
+        )
+    ]
+
+    def sort_key(model: ModelInfo) -> tuple[int, int, bool, bool, str, str]:
+        version = parse_gemini_version(model.id) or (0, 0)
+        return (
+            -version[0],
+            -version[1],
+            "deprecated" in model.description.lower(),
+            is_preview_or_dated_model(model.id),
+            model.display_name.casefold(),
+            model.id.casefold(),
+        )
+
+    filtered.sort(key=sort_key)
+    return filtered
 
 
 class UploadedFileInfo(BaseModel):
@@ -181,6 +306,7 @@ class GeminiClient:
 
             model_id = _normalize_model_id(raw_name)
             display_name = str(getattr(item, "display_name", "") or model_id).strip()
+            description = str(getattr(item, "description", "") or "").strip()
             input_limit = getattr(item, "input_token_limit", None)
 
             models.append(
@@ -188,6 +314,7 @@ class GeminiClient:
                     id=model_id,
                     name=raw_name,
                     display_name=display_name,
+                    description=description,
                     input_token_limit=input_limit if isinstance(input_limit, int) else None,
                 )
             )

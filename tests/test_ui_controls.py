@@ -26,15 +26,19 @@ def test_settings_drawer_detached_updates_and_model_state() -> None:
     drawer = SettingsDrawer(
         on_save_settings=_noop_async,
         on_refresh_models=_noop_async,
+        on_toggle_preview_models=_noop_sync,
         on_close=_noop_async,
     )
     assert drawer.has_loaded_models is False
+    assert drawer.show_preview_models is False
 
     drawer.load_values(
         api_key="AIzaSyTestKey1234",
         selected_model="",
         system_prompt="Custom prompt {party_info}",
+        show_preview_models=True,
     )
+    assert drawer.show_preview_models is True
     drawer.set_loading_models(True, "Fetching...")
 
     models = [

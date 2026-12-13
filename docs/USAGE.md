@@ -31,8 +31,9 @@
 ## 2. Selecting a Gemini Model
 
 1. Once an API key is entered in Settings, DnD Scribe automatically fetches models (or click **Load Models** at any time to refresh the list).
-2. DnD Scribe queries `client.models.list()` and populates the **Gemini Model** dropdown with models that support `generateContent` (sorted with Gemini models first).
-3. If you clicked **Save Settings** before selecting a model, the Settings drawer stays open after loading models so you can choose your preferred model (e.g., Gemini Pro or Flash) and click **Save Settings** to confirm.
+2. DnD Scribe queries `client.models.list()` and filters the **Gemini Model** dropdown to transcription-capable **Gemini 4+** models (automatically hiding legacy generations, image/TTS/live-audio models, and low-context models).
+3. By default, preview, experimental, and dated snapshot builds are hidden. Enable **Show preview & dated models** below the dropdown if you want to test preview or pinned snapshot releases.
+4. If you clicked **Save Settings** before selecting a model, the Settings drawer stays open after loading models so you can choose your preferred model and click **Save Settings** to confirm.
 
 > [!TIP]
 > For multi-hour D&D sessions (2–5+ hours), select a Gemini model with a large audio context window and strong reasoning capabilities for accurate speaker diarization.

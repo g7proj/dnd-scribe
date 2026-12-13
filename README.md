@@ -21,7 +21,7 @@
 ## Key Features
 
 - **Secure Local API Key Storage:** Configure your `GEMINI_API_KEY` directly in the app and persist it locally via `platformdirs`—never hardcoded, committed, or written to logs.
-- **Dynamic Gemini Model Selection:** Automatically fetches available models from the Gemini API (`client.models.list()`, filtered for `generateContent` support) so you can switch models from a dropdown without waiting for app updates.
+- **Dynamic Gemini Model Selection:** Automatically fetches available models from the Gemini API (`client.models.list()`) and filters them to transcription-ready **Gemini 4+** models (excluding legacy, image, and TTS models, with an optional toggle to show preview or dated releases).
 - **Single-File & Batch Folder Processing:** Transcribe a single recording (`.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) or point DnD Scribe at a session folder to batch-process recordings, automatically skipping files that already have a generated `*_notes.md`.
 - **Zero-Dependency Embedded Audio Conversion:** Uses `imageio-ffmpeg` (bundled `ffmpeg`) to convert any supported audio into mono 64 kbps MP3 inside a temporary directory before upload—no system `ffmpeg` installation required.
 - **Party Roster & Campaign Presets:** Manage your table's players, characters, classes/roles, and Dungeon Master flag in an interactive roster table, with support for saving and loading campaign presets.
