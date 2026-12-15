@@ -23,19 +23,9 @@ def tmp_config_dir(tmp_path: Path) -> Path:
 def sample_members() -> list[PartyMember]:
     """Return a sample D&D party roster including a Dungeon Master."""
     return [
-        PartyMember(player_name="Gianluca", character_name="", role_or_class="DM", is_dm=True),
-        PartyMember(
-            player_name="Denis",
-            character_name="Resner",
-            role_or_class="Paladin",
-            is_dm=False,
-        ),
-        PartyMember(
-            player_name="Zac",
-            character_name="Speranza",
-            role_or_class="Cleric",
-            is_dm=False,
-        ),
+        PartyMember(player_name="Gianluca", character_name="", is_dm=True),
+        PartyMember(player_name="Denis", character_name="Resner", is_dm=False),
+        PartyMember(player_name="Zac", character_name="Speranza", is_dm=False),
     ]
 
 

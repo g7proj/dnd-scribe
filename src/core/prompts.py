@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 PARTY_INFO_PLACEHOLDER: str = "{party_info}"
+OUTPUT_LANGUAGE_PLACEHOLDER: str = "{output_language}"
 _TRANSCRIPT_HEADING_PATTERN = re.compile(
     r"^(#{1,3}\s+(?:\d+\.\s*)?.*transcript.*)$",
     re.IGNORECASE | re.MULTILINE,
@@ -45,10 +46,28 @@ class PartyMemberLike(Protocol):
     def character_name(self) -> str: ...
 
     @property
-    def role_or_class(self) -> str: ...
-
-    @property
     def is_dm(self) -> bool: ...
+
+
+def format_output_language_instruction(output_language: str) -> str:
+    """Format an explicit output language directive for the prompt.
+
+    Args:
+        output_language: Target language name (e.g. ``"Italian"``) or ``"auto"``.
+
+    Returns:
+        Instruction telling Gemini which language to write notes in.
+    """
+    cleaned = output_language.strip()
+    if not cleaned or cleaned.lower() == "auto":
+        return (
+            "Write all section headings, summaries, and transcript annotations in the "
+            "primary language spoken in the audio recording."
+        )
+    return (
+        f"Write all section headings, summaries, and transcript annotations in "
+        f"{cleaned}, while keeping spoken quotes natural."
+    )
 
 
 def format_party_info(members: Sequence[PartyMemberLike]) -> str:
@@ -67,22 +86,15 @@ def format_party_info(members: Sequence[PartyMemberLike]) -> str:
             continue
 
         character = member.character_name.strip()
-        role = member.role_or_class.strip()
 
         if member.is_dm:
-            role_label = f"Dungeon Master ({role})" if role else "Dungeon Master (DM)"
             if character and character.lower() not in {"dm", "dungeon master"}:
-                lines.append(f"- {player}: {character} — {role_label}")
+                lines.append(f"- {player}: {character} (DM)")
             else:
-                lines.append(f"- {player}: {role_label}")
+                lines.append(f"- {player}: Dungeon Master (DM)")
         else:
-            details: list[str] = []
-            if character:
-                details.append(character)
-            if role:
-                details.append(f"({role})" if character else role)
-            suffix = " ".join(details) if details else "Player Character"
-            lines.append(f"- {player}: {suffix}")
+            label = character or "Player Character"
+            lines.append(f"- {player}: {label}")
 
     if not lines:
         return "- No specific party roster provided; identify speakers by context."
@@ -90,24 +102,37 @@ def format_party_info(members: Sequence[PartyMemberLike]) -> str:
     return "\n".join(lines)
 
 
-def render_system_prompt(template: str, members: Sequence[PartyMemberLike]) -> str:
-    """Inject formatted party information into a system prompt template.
+def render_system_prompt(
+    template: str,
+    members: Sequence[PartyMemberLike],
+    *,
+    output_language: str = "auto",
+) -> str:
+    """Inject formatted party information and output language into a prompt template.
 
-    Uses literal string replacement on ``{party_info}`` so unrelated curly braces
-    in user-customized prompts never raise formatting exceptions.
+    Uses literal string replacement so unrelated curly braces in user-customized
+    prompts never raise formatting exceptions.
 
     Args:
         template: Prompt template string, typically containing ``{party_info}``.
         members: Party roster to inject.
+        output_language: Desired Markdown output language or ``"auto"``.
 
     Returns:
         Rendered prompt ready to send to Gemini.
     """
     base = template.strip() or DEFAULT_SYSTEM_PROMPT
     party_block = format_party_info(members)
+    language_instruction = format_output_language_instruction(output_language)
+
     if PARTY_INFO_PLACEHOLDER in base:
-        return base.replace(PARTY_INFO_PLACEHOLDER, party_block)
-    return f"{base}\n\nTable Participants:\n{party_block}"
+        rendered = base.replace(PARTY_INFO_PLACEHOLDER, party_block)
+    else:
+        rendered = f"{base}\n\nTable Participants:\n{party_block}"
+
+    if OUTPUT_LANGUAGE_PLACEHOLDER in rendered:
+        return rendered.replace(OUTPUT_LANGUAGE_PLACEHOLDER, language_instruction)
+    return f"{rendered}\n\nOutput Language:\n{language_instruction}"
 
 
 def split_summary_and_transcript(markdown_text: str) -> tuple[str, str]:
@@ -172,6 +197,7 @@ def render_chunk_prompt(
     overlap_seconds: int,
     start_label: str,
     end_label: str,
+    output_language: str = "auto",
     rolling_summary: str = "",
     previous_transcript_tail: str = "",
 ) -> str:
@@ -185,13 +211,14 @@ def render_chunk_prompt(
         overlap_seconds: Audio overlap duration shared with the preceding chunk.
         start_label: Formatted start timestamp for this segment.
         end_label: Formatted end timestamp for this segment.
+        output_language: Desired Markdown output language or ``"auto"``.
         rolling_summary: Accumulated summary points from earlier segments.
         previous_transcript_tail: Trailing transcript lines from the prior segment.
 
     Returns:
         Rendered prompt tailored for the given chunk.
     """
-    base = render_system_prompt(template, members)
+    base = render_system_prompt(template, members, output_language=output_language)
     sections: list[str] = [
         base,
         (
@@ -241,17 +268,21 @@ def render_chunk_prompt(
 def render_synthesis_prompt(
     members: Sequence[PartyMemberLike],
     chunk_summaries: Sequence[str],
+    *,
+    output_language: str = "auto",
 ) -> str:
     """Build a text-only Map-Reduce prompt to merge per-chunk summaries into one.
 
     Args:
         members: Active party roster.
         chunk_summaries: Ordered per-chunk summary Markdown blocks.
+        output_language: Desired Markdown output language or ``"auto"``.
 
     Returns:
         Prompt instructing Gemini to produce a unified ``Structured Session Summary``.
     """
     party_block = format_party_info(members)
+    language_instruction = format_output_language_instruction(output_language)
     joined = "\n\n---\n\n".join(
         f"### Segment {idx}\n{summary.strip()}"
         for idx, summary in enumerate(chunk_summaries, start=1)
@@ -262,6 +293,7 @@ def render_synthesis_prompt(
         "segments of a single recording into one clean, unified Markdown summary ready "
         "for NotebookLM.\n\n"
         f"Table Participants:\n{party_block}\n\n"
+        f"Output Language:\n{language_instruction}\n\n"
         "Instructions:\n"
         "- Produce ONLY `## 1. Structured Session Summary` with these subsections:\n"
         "  - **Chronological Key Events**\n"

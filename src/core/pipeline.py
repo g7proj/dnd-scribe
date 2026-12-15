@@ -185,6 +185,7 @@ def _compute_session_fingerprint(
     audio_path: Path,
     model: str,
     chunking: ChunkingConfig,
+    output_language: str,
 ) -> str:
     stat = audio_path.stat()
     raw = "|".join(
@@ -195,6 +196,7 @@ def _compute_session_fingerprint(
             model.strip(),
             str(chunking.chunk_duration_minutes),
             str(chunking.overlap_seconds),
+            output_language.strip().lower(),
         ]
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
@@ -496,6 +498,7 @@ class TranscriptionPipeline:
         model: str,
         prompt_template: str,
         party_members: Sequence[PartyMember],
+        output_language: str,
         chunking: ChunkingConfig,
         file_index: int,
         total_files: int,
@@ -510,6 +513,7 @@ class TranscriptionPipeline:
             audio_path,
             model,
             chunking,
+            output_language,
         )
         checkpoint = await asyncio.to_thread(
             self._load_checkpoint,
@@ -575,6 +579,7 @@ class TranscriptionPipeline:
                 overlap_seconds=chunking.overlap_seconds,
                 start_label=start_label,
                 end_label=end_label,
+                output_language=output_language,
                 rolling_summary="\n\n".join(rolling_summaries),
                 previous_transcript_tail=previous_tail,
             )
@@ -647,7 +652,11 @@ class TranscriptionPipeline:
                     progress=synth_progress,
                 ),
             )
-            synthesis_prompt = render_synthesis_prompt(party_members, chunk_summaries)
+            synthesis_prompt = render_synthesis_prompt(
+                party_members,
+                chunk_summaries,
+                output_language=output_language,
+            )
             unified_summary = await self._call_with_rate_limit_retry(
                 lambda: self._gemini_client.generate_text(
                     model=model,
@@ -679,6 +688,7 @@ class TranscriptionPipeline:
         model: str,
         prompt_template: str,
         party_members: Sequence[PartyMember],
+        output_language: str = "auto",
         skip_if_exists: bool = False,
         chunking: ChunkingConfig | None = None,
         file_index: int = 1,
@@ -777,6 +787,7 @@ class TranscriptionPipeline:
                     model=model,
                     prompt_template=prompt_template,
                     party_members=party_members,
+                    output_language=output_language,
                     chunking=chunking,
                     file_index=file_index,
                     total_files=total_files,
@@ -786,7 +797,11 @@ class TranscriptionPipeline:
                     cancel_event=cancel_event,
                 )
             else:
-                rendered_prompt = render_system_prompt(prompt_template, party_members)
+                rendered_prompt = render_system_prompt(
+                    prompt_template,
+                    party_members,
+                    output_language=output_language,
+                )
                 markdown_notes = await self._transcribe_audio_segment(
                     converted_mp3,
                     source_path=audio_path,
@@ -843,6 +858,7 @@ class TranscriptionPipeline:
         model: str,
         prompt_template: str,
         party_members: Sequence[PartyMember],
+        output_language: str = "auto",
         skip_existing_in_batch: bool = True,
         chunking: ChunkingConfig | None = None,
         on_progress: ProgressCallback | None = None,
@@ -894,6 +910,7 @@ class TranscriptionPipeline:
                     model=model,
                     prompt_template=prompt_template,
                     party_members=party_members,
+                    output_language=output_language,
                     skip_if_exists=is_batch and skip_existing_in_batch,
                     chunking=chunking,
                     file_index=idx,

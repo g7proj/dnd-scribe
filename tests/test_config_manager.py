@@ -73,6 +73,8 @@ def test_load_defaults_and_env_fallback(
 
     assert config.api_key == "env-secret-123456"
     assert config.show_preview_models is False
+    assert config.output_language == "auto"
+    assert config.overwrite_existing is False
     assert config.enable_chunking is False
     assert config.chunk_duration_minutes == 60
     assert config.chunk_overlap_seconds == 60
@@ -94,12 +96,15 @@ def test_save_and_load_roundtrip(
         api_key="AIzaSySavedKey12345",
         selected_model="gemini-4-hydrogen",
         show_preview_models=True,
+        output_language="Italian",
+        overwrite_existing=True,
         enable_chunking=True,
         chunk_duration_minutes=45,
         chunk_overlap_seconds=60,
         request_delay_seconds=70,
         active_preset="Curse of Strahd",
         presets=[preset],
+        working_roster=sample_members,
         last_input_dir="C:/sessions",
     )
 
@@ -109,6 +114,8 @@ def test_save_and_load_roundtrip(
     assert loaded.api_key == "AIzaSySavedKey12345"
     assert loaded.selected_model == "gemini-4-hydrogen"
     assert loaded.show_preview_models is True
+    assert loaded.output_language == "Italian"
+    assert loaded.overwrite_existing is True
     assert loaded.chunking_config.enabled is True
     assert loaded.chunking_config.chunk_duration_minutes == 45
     assert loaded.chunking_config.overlap_seconds == 60
@@ -116,6 +123,22 @@ def test_save_and_load_roundtrip(
     assert loaded.active_preset == "Curse of Strahd"
     assert len(loaded.presets) == 1
     assert loaded.presets[0].members[1].character_name == "Resner"
+
+
+def test_load_legacy_config_ignores_role_or_class(tmp_config_dir: Path) -> None:
+    """Legacy saved configs containing role_or_class should load cleanly."""
+    manager = ConfigManager(config_dir=tmp_config_dir)
+    manager.config_path.write_text(
+        '{"presets":[{"name":"Legacy","members":[{"player_name":"Denis",'
+        '"character_name":"Resner","role_or_class":"Paladin","is_dm":false}]}],'
+        '"active_preset":"Legacy"}',
+        encoding="utf-8",
+    )
+    loaded = manager.load()
+    members = manager.get_active_members(loaded)
+    assert len(members) == 1
+    assert members[0].player_name == "Denis"
+    assert members[0].character_name == "Resner"
 
 
 def test_load_corrupt_json_raises_configuration_error(tmp_config_dir: Path) -> None:

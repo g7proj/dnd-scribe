@@ -1,0 +1,724 @@
+"""Thread-safe Python-to-JavaScript bridge for the pywebview desktop UI."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import threading
+from collections.abc import Callable
+from concurrent.futures import Future
+from pathlib import Path
+from typing import Any, TypeVar
+
+import webview
+
+from src.core.audio_converter import SUPPORTED_AUDIO_EXTENSIONS, AudioConverter
+from src.core.config_manager import (
+    SUPPORTED_OUTPUT_LANGUAGES,
+    AppConfig,
+    CampaignPreset,
+    ChunkingConfig,
+    ConfigManager,
+    PartyMember,
+    SecretRedactingFilter,
+)
+from src.core.exceptions import AuthenticationError, DnDScribeError, RateLimitError
+from src.core.gemini_client import GeminiClient, ModelInfo, filter_transcription_models
+from src.core.os_utils import open_path_in_default_app, reveal_in_file_manager
+from src.core.pipeline import (
+    PipelineStage,
+    ProgressEvent,
+    TranscriptionPipeline,
+)
+from src.core.preflight import PreflightReport, inspect_input_target
+from src.core.prompts import DEFAULT_SYSTEM_PROMPT
+
+logger = logging.getLogger(__name__)
+_T = TypeVar("_T")
+
+
+def _parse_bounded_int(value: Any, default: int, min_val: int, max_val: int) -> int:
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(min_val, min(max_val, parsed))
+
+
+def _coerce_members(raw_members: list[dict[str, Any]]) -> list[PartyMember]:
+    members: list[PartyMember] = []
+    for item in raw_members:
+        player = str(item.get("player_name", "")).strip()
+        if not player:
+            continue
+        members.append(
+            PartyMember(
+                player_name=player,
+                character_name=str(item.get("character_name", "")).strip(),
+                is_dm=bool(item.get("is_dm", False)),
+            )
+        )
+    return members
+
+
+def _coerce_chunking(raw: dict[str, Any] | None, fallback: ChunkingConfig) -> ChunkingConfig:
+    if not raw:
+        return fallback
+    return ChunkingConfig(
+        enabled=bool(raw.get("enabled", fallback.enabled)),
+        chunk_duration_minutes=_parse_bounded_int(
+            raw.get("chunk_duration_minutes"),
+            fallback.chunk_duration_minutes,
+            10,
+            180,
+        ),
+        overlap_seconds=_parse_bounded_int(
+            raw.get("overlap_seconds"),
+            fallback.overlap_seconds,
+            0,
+            300,
+        ),
+        request_delay_seconds=_parse_bounded_int(
+            raw.get("request_delay_seconds"),
+            fallback.request_delay_seconds,
+            0,
+            300,
+        ),
+    )
+
+
+class DesktopBridge:
+    """Exposes typed JSON actions to the web UI and pushes async pipeline events."""
+
+    def __init__(
+        self,
+        *,
+        config_manager: ConfigManager | None = None,
+        audio_converter: AudioConverter | None = None,
+        gemini_client_factory: Callable[[str], GeminiClient] | None = None,
+    ) -> None:
+        """Initialize the desktop bridge and its background asyncio event loop.
+
+        Args:
+            config_manager: Optional configuration persistence manager override.
+            audio_converter: Optional audio converter override (useful in tests).
+            gemini_client_factory: Optional factory constructing ``GeminiClient``.
+        """
+        self._window: webview.Window | None = None
+        self._config_manager = config_manager or ConfigManager()
+        self._audio_converter = audio_converter or AudioConverter()
+        self._gemini_client_factory = gemini_client_factory or (
+            lambda key: GeminiClient(key)
+        )
+
+        self._config = AppConfig()
+        self._input_mode: str = "file"
+        self._selected_input_path: Path | None = None
+        self._last_preflight: PreflightReport | None = None
+        self._all_fetched_models: list[ModelInfo] = []
+        self._cancel_event: asyncio.Event | None = None
+        self._is_running: bool = False
+        self._completed_outputs: list[str] = []
+
+        self._secret_filter = SecretRedactingFilter()
+        logging.getLogger().addFilter(self._secret_filter)
+
+        self._loop = asyncio.new_event_loop()
+        self._loop_thread = threading.Thread(
+            target=self._run_loop,
+            name="dnd-scribe-async-loop",
+            daemon=True,
+        )
+        self._loop_thread.start()
+
+    def _run_loop(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_forever()
+
+    def _run_coro(self, coro: Any) -> Any:
+        future: Future[Any] = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        return future.result()
+
+    def set_window(self, window: webview.Window) -> None:
+        """Attach the active ``pywebview.Window`` used for dialogs and JS events."""
+        self._window = window
+
+    def shutdown(self) -> None:
+        """Cancel any active pipeline run and stop the background asyncio thread."""
+        if self._cancel_event is not None:
+            self._loop.call_soon_threadsafe(self._cancel_event.set)
+        if self._loop.is_running():
+            self._loop.call_soon_threadsafe(self._loop.stop)
+        if self._loop_thread.is_alive():
+            self._loop_thread.join(timeout=2.0)
+
+    def _emit_js(self, event_name: str, payload: dict[str, Any]) -> None:
+        if self._window is None:
+            return
+        message = json.dumps({"type": event_name, "payload": payload})
+        script = f"window.dndScribe && window.dndScribe.onEvent({message});"
+        try:
+            self._window.evaluate_js(script)
+        except Exception as exc:
+            logger.debug("Failed to dispatch JS event '%s': %s", event_name, exc)
+
+    def _get_selected_model_info(self, model_id: str | None = None) -> ModelInfo | None:
+        target = (model_id or self._config.selected_model).strip()
+        if not target:
+            return None
+        for model in self._all_fetched_models:
+            if model.id == target:
+                return model
+        return None
+
+    async def _ensure_selected_model_info(self) -> ModelInfo | None:
+        cached = self._get_selected_model_info()
+        if cached is not None:
+            return cached
+        if not self._config.api_key or not self._config.selected_model:
+            return None
+        try:
+            client = self._gemini_client_factory(self._config.api_key)
+            fetched = await client.get_model_info(self._config.selected_model)
+            if fetched is not None:
+                self._all_fetched_models = [fetched]
+            return fetched
+        except Exception as exc:
+            logger.debug("Unable to fetch model metadata on demand: %s", exc)
+            return None
+
+    def _serialize_config_state(self) -> dict[str, Any]:
+        active_members = self._config_manager.get_active_members(self._config)
+        selected_info = self._get_selected_model_info()
+        return {
+            "api_key": self._config.api_key,
+            "selected_model": self._config.selected_model,
+            "selected_model_info": (
+                selected_info.model_dump(mode="json") if selected_info else None
+            ),
+            "show_preview_models": self._config.show_preview_models,
+            "output_language": self._config.output_language,
+            "supported_languages": [
+                {"id": code, "label": label} for code, label in SUPPORTED_OUTPUT_LANGUAGES
+            ],
+            "overwrite_existing": self._config.overwrite_existing,
+            "system_prompt": self._config.system_prompt,
+            "default_system_prompt": DEFAULT_SYSTEM_PROMPT,
+            "chunking": self._config.chunking_config.model_dump(mode="json"),
+            "active_preset": self._config.active_preset,
+            "presets": [p.model_dump(mode="json") for p in self._config.presets],
+            "members": [m.model_dump(mode="json") for m in active_members],
+            "input_mode": self._input_mode,
+            "selected_input_path": (
+                str(self._selected_input_path) if self._selected_input_path else ""
+            ),
+            "preflight": (
+                self._last_preflight.model_dump(mode="json") if self._last_preflight else None
+            ),
+            "is_running": self._is_running,
+            "completed_outputs": list(self._completed_outputs),
+        }
+
+    def _build_filtered_models_payload(
+        self,
+        *,
+        include_preview: bool,
+    ) -> dict[str, Any]:
+        visible = filter_transcription_models(
+            self._all_fetched_models,
+            include_preview_and_dated=include_preview,
+        )
+        all_compatible = filter_transcription_models(
+            self._all_fetched_models,
+            include_preview_and_dated=True,
+        )
+        hidden_count = max(0, len(all_compatible) - len(visible))
+
+        if visible:
+            if not include_preview and hidden_count > 0:
+                status = (
+                    f"Showing {len(visible)} Gemini 4+ models "
+                    f"({hidden_count} preview/dated hidden)."
+                )
+            else:
+                status = f"Showing {len(visible)} Gemini 4+ models."
+            is_error = False
+        elif not include_preview and hidden_count > 0:
+            status = (
+                f"No stable Gemini 4+ models found ({hidden_count} preview/dated "
+                "available — enable 'Show preview & dated models')."
+            )
+            is_error = False
+        else:
+            status = "No compatible Gemini 4+ models were returned for this key."
+            is_error = True
+
+        return {
+            "ok": True,
+            "models": [m.model_dump(mode="json") for m in visible],
+            "hidden_preview_count": hidden_count,
+            "status": status,
+            "is_error": is_error,
+        }
+
+    # --- Public JS API methods ---
+
+    def get_initial_state(self) -> dict[str, Any]:
+        """Load configuration from disk and return initial UI state."""
+        load_error: str | None = None
+        try:
+            self._config = self._config_manager.load()
+        except DnDScribeError as exc:
+            load_error = exc.user_message
+            self._config = AppConfig()
+
+        if self._config.api_key:
+            self._secret_filter.set_secret(self._config.api_key)
+
+        state = self._serialize_config_state()
+        state["load_error"] = load_error
+        return state
+
+    def refresh_models(self, api_key: str, show_preview: bool) -> dict[str, Any]:
+        """Fetch Gemini 4+ models and token limits from the Google Gemini API."""
+        cleaned_key = api_key.strip()
+        if not cleaned_key:
+            return {
+                "ok": False,
+                "models": [],
+                "status": "Enter an API key first to load Gemini models.",
+                "is_error": True,
+            }
+
+        self._secret_filter.set_secret(cleaned_key)
+        try:
+            client = self._gemini_client_factory(cleaned_key)
+            models = self._run_coro(client.list_generate_content_models())
+        except DnDScribeError as exc:
+            return {
+                "ok": False,
+                "models": [],
+                "status": exc.user_message,
+                "is_error": True,
+            }
+        except Exception as exc:
+            logger.exception("Unexpected error fetching Gemini models")
+            return {
+                "ok": False,
+                "models": [],
+                "status": f"Unable to fetch models: {exc}",
+                "is_error": True,
+            }
+
+        self._all_fetched_models = list(models)
+        return self._build_filtered_models_payload(include_preview=show_preview)
+
+    def set_show_preview_models(self, show_preview: bool) -> dict[str, Any]:
+        """Re-filter cached Gemini models immediately when the preview toggle changes."""
+        if not self._all_fetched_models:
+            return {"ok": True, "models": [], "status": "", "is_error": False}
+        return self._build_filtered_models_payload(include_preview=bool(show_preview))
+
+    def save_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist API key, model, output language, chunking, and prompt settings."""
+        cleaned_key = str(payload.get("api_key", "")).strip()
+        cleaned_model = str(payload.get("selected_model", "")).strip()
+        show_preview = bool(payload.get("show_preview_models", False))
+        output_language = str(payload.get("output_language", "auto")).strip() or "auto"
+        system_prompt = str(payload.get("system_prompt", "") or "")
+        chunking = _coerce_chunking(payload.get("chunking"), self._config.chunking_config)
+        key_changed = cleaned_key != self._config.api_key
+
+        updated = self._config.model_copy(
+            update={
+                "api_key": cleaned_key,
+                "selected_model": cleaned_model,
+                "show_preview_models": show_preview,
+                "output_language": output_language,
+                "system_prompt": system_prompt,
+                "enable_chunking": chunking.enabled,
+                "chunk_duration_minutes": chunking.chunk_duration_minutes,
+                "chunk_overlap_seconds": chunking.overlap_seconds,
+                "request_delay_seconds": chunking.request_delay_seconds,
+            }
+        )
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+
+        self._config = updated
+        if cleaned_key:
+            self._secret_filter.set_secret(cleaned_key)
+
+        models_payload: dict[str, Any] | None = None
+        keep_open = False
+        if cleaned_key and (not cleaned_model or not self._all_fetched_models or key_changed):
+            models_payload = self.refresh_models(cleaned_key, show_preview)
+            if not cleaned_model and models_payload.get("models"):
+                keep_open = True
+
+        if self._selected_input_path is not None:
+            self.refresh_preflight()
+
+        return {
+            "ok": True,
+            "keep_open": keep_open,
+            "models_result": models_payload,
+            "state": self._serialize_config_state(),
+        }
+
+    def set_output_language(self, language: str) -> dict[str, Any]:
+        """Persist a quick output language change from the main Transcribe view."""
+        cleaned = language.strip() or "auto"
+        updated = self._config.model_copy(update={"output_language": cleaned})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {"ok": True, "output_language": cleaned}
+
+    def set_overwrite_existing(self, overwrite: bool) -> dict[str, Any]:
+        """Toggle batch overwrite behavior and immediately refresh the pre-flight queue."""
+        updated = self._config.model_copy(update={"overwrite_existing": bool(overwrite)})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        preflight = self.refresh_preflight() if self._selected_input_path else None
+        return {
+            "ok": True,
+            "overwrite_existing": updated.overwrite_existing,
+            "preflight": preflight.get("preflight") if preflight else None,
+        }
+
+    def enable_chunking_quick(self) -> dict[str, Any]:
+        """Enable Free Tier chunking with one click and refresh pre-flight estimates."""
+        updated = self._config.model_copy(update={"enable_chunking": True})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        if self._selected_input_path is not None:
+            self.refresh_preflight()
+        return {"ok": True, "state": self._serialize_config_state()}
+
+    def set_working_roster(self, raw_members: list[dict[str, Any]]) -> dict[str, Any]:
+        """Persist working party roster changes locally."""
+        members = _coerce_members(raw_members)
+        updated = self._config.model_copy(update={"working_roster": members})
+        if updated.active_preset:
+            for idx, preset in enumerate(updated.presets):
+                if preset.name.casefold() == updated.active_preset.casefold():
+                    presets_copy = list(updated.presets)
+                    presets_copy[idx] = preset.model_copy(update={"members": members})
+                    updated = updated.model_copy(update={"presets": presets_copy})
+                    break
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {"ok": True, "members": [m.model_dump(mode="json") for m in members]}
+
+    def select_preset(self, preset_name: str) -> dict[str, Any]:
+        """Switch the active campaign preset and return its roster."""
+        target = preset_name.strip() or None
+        updated = self._config.model_copy(update={"active_preset": target})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        members = self._config_manager.get_active_members(updated)
+        return {
+            "ok": True,
+            "active_preset": updated.active_preset,
+            "members": [m.model_dump(mode="json") for m in members],
+        }
+
+    def save_preset(self, preset_name: str, raw_members: list[dict[str, Any]]) -> dict[str, Any]:
+        """Create or update a named campaign preset."""
+        cleaned = preset_name.strip()
+        if not cleaned:
+            return {"ok": False, "error": "Enter a campaign preset name before saving."}
+
+        members = _coerce_members(raw_members)
+        preset = CampaignPreset(name=cleaned, members=members)
+        updated = self._config_manager.upsert_preset(self._config, preset)
+        updated = updated.model_copy(update={"working_roster": members})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {
+            "ok": True,
+            "active_preset": updated.active_preset,
+            "presets": [p.model_dump(mode="json") for p in updated.presets],
+            "members": [m.model_dump(mode="json") for m in members],
+        }
+
+    def delete_preset(self, preset_name: str) -> dict[str, Any]:
+        """Delete a named campaign preset."""
+        cleaned = preset_name.strip()
+        if not cleaned:
+            return {"ok": False, "error": "No preset selected to delete."}
+
+        updated = self._config_manager.delete_preset(self._config, cleaned)
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        members = self._config_manager.get_active_members(updated)
+        return {
+            "ok": True,
+            "active_preset": updated.active_preset,
+            "presets": [p.model_dump(mode="json") for p in updated.presets],
+            "members": [m.model_dump(mode="json") for m in members],
+        }
+
+    def set_input_mode(self, mode: str) -> dict[str, Any]:
+        """Switch between ``'file'`` and ``'folder'`` and clear stale selection."""
+        normalized = "folder" if mode == "folder" else "file"
+        self._input_mode = normalized
+        self._selected_input_path = None
+        self._last_preflight = None
+        return {
+            "ok": True,
+            "input_mode": self._input_mode,
+            "selected_input_path": "",
+            "preflight": None,
+        }
+
+    def browse_input(self, mode: str) -> dict[str, Any]:
+        """Open a native OS file or folder dialog and run pre-flight inspection."""
+        if self._window is None:
+            return {"ok": False, "error": "Application window is not initialized."}
+
+        normalized = "folder" if mode == "folder" else "file"
+        self._input_mode = normalized
+        initial_dir = self._config.last_input_dir or ""
+
+        if normalized == "file":
+            exts = ";".join(f"*{ext}" for ext in sorted(SUPPORTED_AUDIO_EXTENSIONS))
+            selection = self._window.create_file_dialog(
+                webview.FileDialog.OPEN,
+                directory=initial_dir,
+                allow_multiple=False,
+                file_types=(f"Audio Files ({exts})", "All Files (*.*)"),
+            )
+        else:
+            selection = self._window.create_file_dialog(
+                webview.FileDialog.FOLDER,
+                directory=initial_dir,
+            )
+
+        if not selection:
+            return {"ok": True, "cancelled": True}
+
+        chosen = Path(selection[0])
+        self._selected_input_path = chosen
+        remember_dir = str(chosen.parent if normalized == "file" else chosen)
+        updated = self._config.model_copy(update={"last_input_dir": remember_dir})
+        try:
+            self._config_manager.save(updated)
+            self._config = updated
+        except DnDScribeError:
+            pass
+
+        preflight_res = self.refresh_preflight()
+        return {
+            "ok": preflight_res.get("ok", True),
+            "cancelled": False,
+            "selected_input_path": str(chosen),
+            "preflight": preflight_res.get("preflight"),
+            "error": preflight_res.get("error"),
+        }
+
+    def refresh_preflight(self) -> dict[str, Any]:
+        """Run pre-flight discovery, duration probing, and Gemini API token checks."""
+        if self._selected_input_path is None:
+            self._last_preflight = None
+            return {"ok": True, "preflight": None}
+
+        try:
+            model_info = self._run_coro(self._ensure_selected_model_info())
+            report = self._run_coro(
+                inspect_input_target(
+                    self._selected_input_path,
+                    overwrite_existing=self._config.overwrite_existing,
+                    chunking=self._config.chunking_config,
+                    model_info=model_info,
+                    audio_converter=self._audio_converter,
+                )
+            )
+        except DnDScribeError as exc:
+            self._last_preflight = None
+            return {"ok": False, "preflight": None, "error": exc.user_message}
+
+        self._last_preflight = report
+        return {
+            "ok": True,
+            "preflight": report.model_dump(mode="json"),
+            "selected_model_info": (
+                model_info.model_dump(mode="json") if model_info else None
+            ),
+        }
+
+    def start_transcription(
+        self,
+        raw_members: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Validate configuration and launch asynchronous session transcription."""
+        if self._is_running:
+            return {"ok": False, "error": "A transcription run is already in progress."}
+
+        if not self._config.api_key:
+            return {
+                "ok": False,
+                "error": "Please enter and save your Gemini API key in Settings first.",
+                "navigate": "settings",
+            }
+        if not self._config.selected_model:
+            return {
+                "ok": False,
+                "error": "Please select a Gemini model in Settings before starting.",
+                "navigate": "settings",
+            }
+        if self._selected_input_path is None:
+            label = "audio file" if self._input_mode == "file" else "session folder"
+            return {"ok": False, "error": f"Please select a {label} first."}
+
+        members = (
+            _coerce_members(raw_members)
+            if raw_members is not None
+            else self._config_manager.get_active_members(self._config)
+        )
+        target_path = self._selected_input_path
+        self._cancel_event = asyncio.Event()
+        self._is_running = True
+        self._completed_outputs = []
+
+        asyncio.run_coroutine_threadsafe(
+            self._run_pipeline_async(target_path, members),
+            self._loop,
+        )
+        return {"ok": True}
+
+    def cancel_transcription(self) -> dict[str, Any]:
+        """Signal graceful cancellation to the active transcription task."""
+        if self._cancel_event is not None:
+            self._loop.call_soon_threadsafe(self._cancel_event.set)
+            self._emit_js(
+                "log",
+                {
+                    "message": "Cancellation requested; finishing cleanup safely...",
+                    "level": "warning",
+                },
+            )
+        return {"ok": True}
+
+    async def _run_pipeline_async(
+        self,
+        target_path: Path,
+        members: list[PartyMember],
+    ) -> None:
+        def on_progress(event: ProgressEvent) -> None:
+            self._emit_js("progress", event.model_dump(mode="json"))
+
+        try:
+            client = self._gemini_client_factory(self._config.api_key)
+            pipeline = TranscriptionPipeline(
+                gemini_client=client,
+                audio_converter=self._audio_converter,
+            )
+            summary = await pipeline.run(
+                target_path,
+                model=self._config.selected_model,
+                prompt_template=self._config.system_prompt,
+                party_members=members,
+                output_language=self._config.output_language,
+                skip_existing_in_batch=not self._config.overwrite_existing,
+                chunking=self._config.chunking_config,
+                on_progress=on_progress,
+                cancel_event=self._cancel_event,
+            )
+            self._completed_outputs = [
+                str(r.output_path)
+                for r in summary.results
+                if r.output_path is not None and not r.error and r.output_path.exists()
+            ]
+            self._emit_js(
+                "run_finished",
+                {
+                    "summary": summary.model_dump(mode="json"),
+                    "completed_outputs": list(self._completed_outputs),
+                },
+            )
+        except (AuthenticationError, RateLimitError) as exc:
+            self._emit_js(
+                "run_error",
+                {"title": "Gemini API Error", "message": exc.user_message},
+            )
+        except DnDScribeError as exc:
+            self._emit_js(
+                "run_error",
+                {"title": "Processing Error", "message": exc.user_message},
+            )
+        except Exception as exc:
+            logger.exception("Unexpected pipeline failure")
+            self._emit_js(
+                "run_error",
+                {"title": "Unexpected Error", "message": f"Unexpected error: {exc}"},
+            )
+        finally:
+            self._is_running = False
+            self._cancel_event = None
+            self._emit_js(
+                "progress",
+                {
+                    "stage": PipelineStage.COMPLETED.value
+                    if self._completed_outputs
+                    else "idle",
+                    "message": "",
+                    "is_running": False,
+                },
+            )
+
+    def read_notes_file(self, path_str: str) -> dict[str, Any]:
+        """Read UTF-8 Markdown content from a generated ``*_notes.md`` file."""
+        target = Path(path_str)
+        if not target.is_file():
+            return {"ok": False, "error": f"Notes file not found: {target.name}"}
+        try:
+            content = target.read_text(encoding="utf-8")
+        except OSError as exc:
+            return {"ok": False, "error": f"Unable to read '{target.name}': {exc}"}
+        return {
+            "ok": True,
+            "path": str(target),
+            "file_name": target.name,
+            "content": content,
+        }
+
+    def open_file(self, path_str: str) -> dict[str, Any]:
+        """Open a generated file using the operating system's default viewer."""
+        try:
+            open_path_in_default_app(Path(path_str))
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        return {"ok": True}
+
+    def open_folder(self, path_str: str) -> dict[str, Any]:
+        """Open the containing folder and highlight the generated file."""
+        try:
+            reveal_in_file_manager(Path(path_str))
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        return {"ok": True}

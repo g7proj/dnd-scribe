@@ -2,7 +2,7 @@
 # For development, linting, and testing dependencies, install editable with extras:
 #   pip install -e ".[dev]"
 
-flet>=1.0.0             # Cross-platform desktop UI framework (Windows & macOS)
+pywebview>=5.3          # Native cross-platform WebView desktop UI (Windows & macOS)
 google-genai>=1.0.0     # Official Google Gemini API SDK (Files API & generateContent)
 imageio-ffmpeg>=0.5.1   # Bundled cross-platform ffmpeg binary (zero OS dependencies)
 platformdirs>=4.3.0     # OS-appropriate local config & preset persistence directories

@@ -12,7 +12,7 @@ license = { text = "MIT" }
 authors = [
     { name = "DnD Scribe Contributors" },
 ]
-keywords = ["flet", "gemini", "dnd", "ttrpg", "transcription", "diarization", "notebooklm"]
+keywords = ["pywebview", "gemini", "dnd", "ttrpg", "transcription", "diarization", "notebooklm"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: End Users/Desktop",
@@ -25,7 +25,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "flet>=1.0.0",
+    "pywebview>=5.3",
     "google-genai>=1.0.0",
     "imageio-ffmpeg>=0.5.1",
     "platformdirs>=4.3.0",
@@ -47,6 +47,9 @@ dnd-scribe = "src.main:main"
 [tool.setuptools.packages.find]
 include = ["src*"]
 
+[tool.setuptools.package-data]
+"src.ui" = ["web/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
@@ -65,12 +68,3 @@ select = ["E", "F", "I", "UP", "B", "SIM", "N"]
 python_version = "3.10"
 strict = true
 ignore_missing_imports = true
-
-[tool.flet]
-org = "com.dndscribe"
-product = "DnD Scribe"
-company = "DnD Scribe Contributors"
-copyright = "Copyright (C) 2026 DnD Scribe Contributors"
-
-[tool.flet.app]
-path = "src"

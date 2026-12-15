@@ -18,8 +18,8 @@ def test_format_party_info_with_members(sample_members: list[PartyMember]) -> No
     """Formatted party info should include DM and player character details."""
     formatted = format_party_info(sample_members)
     assert "- Gianluca: Dungeon Master (DM)" in formatted
-    assert "- Denis: Resner (Paladin)" in formatted
-    assert "- Zac: Speranza (Cleric)" in formatted
+    assert "- Denis: Resner" in formatted
+    assert "- Zac: Speranza" in formatted
 
 
 def test_format_party_info_empty_returns_fallback() -> None:
@@ -31,12 +31,13 @@ def test_format_party_info_empty_returns_fallback() -> None:
 def test_render_system_prompt_replaces_placeholder_safely(
     sample_members: list[PartyMember],
 ) -> None:
-    """render_system_prompt should replace {party_info} and tolerate other braces."""
+    """render_system_prompt should replace {party_info} and inject output language."""
     template = "Keep JSON example {\"hp\": 10}.\nRoster:\n{party_info}"
-    rendered = render_system_prompt(template, sample_members)
+    rendered = render_system_prompt(template, sample_members, output_language="Italian")
     assert "{\"hp\": 10}" in rendered
-    assert "- Denis: Resner (Paladin)" in rendered
+    assert "- Denis: Resner" in rendered
     assert "{party_info}" not in rendered
+    assert "Italian" in rendered
 
 
 def test_render_system_prompt_without_placeholder_appends_roster(
@@ -56,7 +57,7 @@ def test_render_blank_template_falls_back_to_default(
     rendered = render_system_prompt("   ", sample_members)
     assert "Structured Session Summary" in rendered
     assert "{party_info}" in DEFAULT_SYSTEM_PROMPT
-    assert "- Denis: Resner (Paladin)" in rendered
+    assert "- Denis: Resner" in rendered
 
 
 def test_split_summary_extract_tail_and_chunk_prompts(

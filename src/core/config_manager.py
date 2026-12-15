@@ -9,13 +9,23 @@ from pathlib import Path
 from typing import Any
 
 import platformdirs
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from src.core.exceptions import ConfigurationError
 from src.core.prompts import DEFAULT_SYSTEM_PROMPT
 
 APP_NAME = "dnd-scribe"
 CONFIG_FILENAME = "config.json"
+
+SUPPORTED_OUTPUT_LANGUAGES: tuple[tuple[str, str], ...] = (
+    ("auto", "Auto (Match Audio Language)"),
+    ("English", "English"),
+    ("Italian", "Italian"),
+    ("Spanish", "Spanish"),
+    ("French", "French"),
+    ("German", "German"),
+    ("Portuguese", "Portuguese"),
+)
 
 
 def mask_api_key(api_key: str) -> str:
@@ -116,9 +126,10 @@ class SecretRedactingFilter(logging.Filter):
 class PartyMember(BaseModel):
     """Represents a single participant at the tabletop RPG session."""
 
+    model_config = ConfigDict(extra="ignore")
+
     player_name: str
     character_name: str = ""
-    role_or_class: str = ""
     is_dm: bool = False
 
     @field_validator("player_name")
@@ -129,7 +140,7 @@ class PartyMember(BaseModel):
             raise ValueError("Player name cannot be empty.")
         return stripped
 
-    @field_validator("character_name", "role_or_class")
+    @field_validator("character_name")
     @classmethod
     def _strip_optional_text(cls, value: str) -> str:
         return value.strip()
@@ -167,9 +178,12 @@ class AppConfig(BaseModel):
     api_key: str = ""
     selected_model: str = ""
     show_preview_models: bool = False
+    output_language: str = "auto"
+    overwrite_existing: bool = False
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     active_preset: str | None = None
     presets: list[CampaignPreset] = Field(default_factory=list)
+    working_roster: list[PartyMember] = Field(default_factory=list)
     last_input_dir: str | None = None
     enable_chunking: bool = False
     chunk_duration_minutes: int = Field(default=60, ge=10, le=180)
@@ -186,7 +200,7 @@ class AppConfig(BaseModel):
             request_delay_seconds=self.request_delay_seconds,
         )
 
-    @field_validator("api_key", "selected_model")
+    @field_validator("api_key", "selected_model", "output_language")
     @classmethod
     def _strip_key_and_model(cls, value: str) -> str:
         return value.strip()
@@ -350,19 +364,17 @@ class ConfigManager:
 
     @staticmethod
     def get_active_members(config: AppConfig) -> list[PartyMember]:
-        """Return the party members for ``config.active_preset``, if available.
+        """Return the active party members from the selected preset or working roster.
 
         Args:
             config: Application configuration.
 
         Returns:
-            Copy of the active preset's member list, or an empty list.
+            Copy of the active preset's member list, or ``config.working_roster``.
         """
-        if not config.active_preset:
-            return []
-
-        target_key = config.active_preset.casefold()
-        for preset in config.presets:
-            if preset.name.casefold() == target_key:
-                return list(preset.members)
-        return []
+        if config.active_preset:
+            target_key = config.active_preset.casefold()
+            for preset in config.presets:
+                if preset.name.casefold() == target_key:
+                    return list(preset.members)
+        return list(config.working_roster)

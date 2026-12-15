@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**DnD Scribe** is an open-source, cross-platform (Windows and macOS) desktop application built with Python and **Flet**. It automates the transcription, speaker diarization, and structured summarization of long Dungeons & Dragons (and general TTRPG) session recordings using the Google Gemini API and a bundled `ffmpeg` binary (`imageio-ffmpeg`), producing clean Markdown (`*_notes.md`) files ready for **NotebookLM**.
+**DnD Scribe** is an open-source, cross-platform (Windows and macOS) desktop application built with Python and **pywebview** (native WebView2/WebKit shell + offline HTML/CSS/JS UI). It automates the transcription, speaker diarization, and structured summarization of long Dungeons & Dragons (and general TTRPG) session recordings using the Google Gemini API and a bundled `ffmpeg` binary (`imageio-ffmpeg`), producing clean Markdown (`*_notes.md`) files ready for **NotebookLM**.
 
 ---
 
@@ -12,16 +12,16 @@ Every AI agent operating in this repository MUST strictly adhere to the followin
 
 ### 1. Strict English-Only Standard
 - All source code, symbol names, UI labels, tooltips, log messages, error messages, Google-style docstrings, inline comments, commit messages, and documentation files MUST be written in clear, idiomatic **English**.
-- Note: End users may supply audio recordings or customize their own system prompt in any language, but the codebase, default prompt template, and repository documentation are strictly English.
+- Note: End users may supply audio recordings or select an **Output Language** (including *Auto*), or customize their own system prompt in any language, but the codebase, default prompt template, and repository documentation are strictly English.
 
 ### 2. Strict Separation Between `src/core/` and `src/ui/`
-- **`src/core/`** owns all business logic and external integrations: configuration management (`platformdirs` + Pydantic), default prompt templates, audio transcoding (`imageio-ffmpeg`), Gemini API client (`google-genai`), and the async batch/single-file processing pipeline.
-- **`src/ui/`** owns Flet presentation logic only: views, reusable widgets, dialogs, themes, and user-facing event handlers.
-- **NEVER** import or call `google.genai`, `imageio_ffmpeg`, `subprocess`, or blocking file/network operations inside `src/ui/` callbacks. UI components must communicate with `src/core/` through typed interfaces, async tasks, and progress/status callbacks.
+- **`src/core/`** owns all business logic and external integrations: configuration management (`platformdirs` + Pydantic), default/chunk/synthesis prompt templates, audio transcoding & silence-aligned splitting (`imageio-ffmpeg`), Gemini API client (`google-genai`), pre-flight token/context estimation, OS file/folder helpers, and the async batch/single-file processing pipeline.
+- **`src/ui/`** owns desktop windowing (`pywebview`), the thread-safe JS-Python `DesktopBridge`, and offline static web assets (`src/ui/web/`).
+- **NEVER** import or call `google.genai`, `imageio_ffmpeg`, or `subprocess` inside `src/ui/`, and **NEVER** import `webview` inside `src/core/`. UI components must communicate with `src/core/` through typed interfaces, background async tasks, and progress/status events.
 
 ### 3. Type Hints, Validation, Security & Error Handling
 - Follow **PEP 8** formatting and enforce strict Python `typing` annotations across all modules (compatible with `mypy --strict`).
-- Use **Pydantic v2** (`BaseModel`) for configuration schemas, party rosters, campaign presets, and pipeline data transfer objects.
+- Use **Pydantic v2** (`BaseModel`) for configuration schemas, party rosters, campaign presets, pre-flight reports, and pipeline data transfer objects.
 - Write concise **Google-style docstrings** for every public module, class, function, and method.
 - **API Key Security**: Never hardcode, commit, or log `GEMINI_API_KEY`. Persist settings locally via `platformdirs.user_config_dir("dnd-scribe")` with restrictive file permissions where supported, and mask API keys in all UI inputs and diagnostic logs.
 - **Graceful Error Handling & Cleanup**: Catch and map Gemini API quota/rate-limit (`429` / `RESOURCE_EXHAUSTED`), authentication, network, and `ffmpeg` conversion errors to clear, actionable UI states. Always clean up temporary `.mp3` files and remote Gemini Files API uploads inside `finally` blocks.
@@ -32,7 +32,7 @@ Every AI agent operating in this repository MUST strictly adhere to the followin
 
 ---
 
-## Planned Directory Structure
+## Directory Structure
 
 ```text
 dnd-scribe/
@@ -44,27 +44,25 @@ dnd-scribe/
 │   └── USAGE.md                   # End-user guide & NotebookLM workflow
 ├── src/
 │   ├── __init__.py
-│   ├── main.py                    # Flet application entrypoint
-│   ├── core/                      # Pure business logic & integrations (no Flet imports)
+│   ├── main.py                    # Desktop application entrypoint
+│   ├── core/                      # Pure business logic & integrations (no webview imports)
 │   │   ├── __init__.py
-│   │   ├── audio_converter.py     # imageio-ffmpeg mono 64 kbps MP3 converter
+│   │   ├── audio_converter.py     # imageio-ffmpeg mono MP3 & silence-aligned splitting
 │   │   ├── config_manager.py      # Pydantic models & platformdirs persistence
 │   │   ├── exceptions.py          # Typed domain & API error hierarchy
-│   │   ├── gemini_client.py       # google-genai model listing, Files API, generation
-│   │   ├── pipeline.py            # Async single-file & batch orchestration
-│   │   └── prompts.py             # Default system prompt & {party_info} formatting
-│   └── ui/                        # Flet UI views & components (no API/ffmpeg logic)
+│   │   ├── gemini_client.py       # google-genai model discovery, Files API, generation
+│   │   ├── os_utils.py            # Cross-platform open file / reveal folder helpers
+│   │   ├── pipeline.py            # Async single-file, chunked, & batch orchestration
+│   │   ├── preflight.py           # Pre-flight queue & live Gemini API token checks
+│   │   └── prompts.py             # Prompt templates, {party_info} & {output_language}
+│   └── ui/                        # pywebview desktop UI (no google.genai/imageio_ffmpeg)
 │       ├── __init__.py
-│       ├── app.py                 # Main Flet application shell & state wiring
-│       ├── theme.py               # Cross-platform theme tokens & colors
-│       ├── components/
-│       │   ├── __init__.py
-│       │   ├── log_panel.py       # Real-time async progress & log viewer
-│       │   └── roster_table.py    # Party roster editor & campaign preset controls
-│       └── views/
-│           ├── __init__.py
-│           ├── main_view.py       # Primary workspace (input selection, run, logs)
-│           └── settings_drawer.py # API key, model dropdown, Advanced Prompt editor
+│       ├── app.py                 # pywebview window launcher
+│       ├── bridge.py              # Thread-safe Python <-> JS DesktopBridge
+│       └── web/
+│           ├── index.html         # Single-page Obsidian Studio UI markup
+│           ├── styles.css         # Offline dark-slate & warm-gold styling
+│           └── app.js             # State management, pre-flight queue & Markdown preview
 ├── tests/                         # Pytest suite (mocked Gemini API & ffmpeg)
 │   ├── __init__.py
 │   ├── conftest.py
@@ -72,7 +70,9 @@ dnd-scribe/
 │   ├── test_config_manager.py
 │   ├── test_gemini_client.py
 │   ├── test_pipeline.py
-│   └── test_prompts.py
+│   ├── test_preflight.py
+│   ├── test_prompts.py
+│   └── test_ui_bridge.py
 ├── .gitignore
 ├── CONTRIBUTING.md
 ├── GEMINI.md                      # Root AI assistant instructions (this file)
@@ -90,7 +90,7 @@ Run all quality checks before finalizing any code change:
 
 ```bash
 # Run unit tests (with mocked Gemini API and ffmpeg)
-pytest
+pytest -v
 
 # Lint and check formatting
 ruff check .

@@ -49,6 +49,7 @@ class ModelInfo(BaseModel):
     display_name: str
     description: str = ""
     input_token_limit: int | None = None
+    output_token_limit: int | None = None
 
 
 def parse_gemini_version(model_id: str) -> tuple[int, int] | None:
@@ -308,6 +309,7 @@ class GeminiClient:
             display_name = str(getattr(item, "display_name", "") or model_id).strip()
             description = str(getattr(item, "description", "") or "").strip()
             input_limit = getattr(item, "input_token_limit", None)
+            output_limit = getattr(item, "output_token_limit", None)
 
             models.append(
                 ModelInfo(
@@ -316,6 +318,7 @@ class GeminiClient:
                     display_name=display_name,
                     description=description,
                     input_token_limit=input_limit if isinstance(input_limit, int) else None,
+                    output_token_limit=output_limit if isinstance(output_limit, int) else None,
                 )
             )
 
@@ -327,6 +330,41 @@ class GeminiClient:
             )
         )
         return models
+
+    async def get_model_info(self, model_id: str) -> ModelInfo | None:
+        """Fetch live metadata (including token limits) for a single Gemini model.
+
+        Args:
+            model_id: Normalized model identifier (e.g. ``"gemini-4-hydrogen"``).
+
+        Returns:
+            ``ModelInfo`` populated from the Google Gemini API, or ``None`` if empty ID.
+        """
+        cleaned = _normalize_model_id(model_id.strip())
+        if not cleaned:
+            return None
+
+        resource_name = f"models/{cleaned}"
+        try:
+            item = await asyncio.to_thread(lambda: self._client.models.get(model=resource_name))
+        except Exception as exc:
+            raise self._map_error(exc, f"Fetching metadata for '{cleaned}'") from exc
+
+        raw_name = str(getattr(item, "name", "") or resource_name).strip()
+        normalized = _normalize_model_id(raw_name)
+        display_name = str(getattr(item, "display_name", "") or normalized).strip()
+        description = str(getattr(item, "description", "") or "").strip()
+        input_limit = getattr(item, "input_token_limit", None)
+        output_limit = getattr(item, "output_token_limit", None)
+
+        return ModelInfo(
+            id=normalized,
+            name=raw_name,
+            display_name=display_name,
+            description=description,
+            input_token_limit=input_limit if isinstance(input_limit, int) else None,
+            output_token_limit=output_limit if isinstance(output_limit, int) else None,
+        )
 
     async def upload_audio(self, file_path: Path) -> UploadedFileInfo:
         """Upload a local audio file to the Gemini Files API.

@@ -4,23 +4,16 @@ from __future__ import annotations
 
 import logging
 
-import flet as ft
-
-from src.ui.app import DnDScribeApp
-
-
-async def _flet_main(page: ft.Page) -> None:
-    app = DnDScribeApp(page)
-    await app.initialize()
+from src.ui.app import run_desktop_app
 
 
 def main() -> None:
-    """Configure root logging and launch the Flet desktop application."""
+    """Configure root logging and launch the pywebview desktop application."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
-    ft.run(_flet_main)
+    run_desktop_app()
 
 
 if __name__ == "__main__":

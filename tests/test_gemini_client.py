@@ -62,6 +62,27 @@ async def test_list_generate_content_models_filters_correctly(
     assert models[0].display_name == "Gemini 2.5 Pro"
 
 
+async def test_get_model_info_returns_token_limits(
+    mock_genai_client: MagicMock,
+) -> None:
+    """get_model_info should query Google Gemini API for input/output token limits."""
+    mock_genai_client.models.get.return_value = SimpleNamespace(
+        name="models/gemini-4-hydrogen",
+        display_name="Gemini 4 Hydrogen",
+        description="Flagship reasoning model",
+        input_token_limit=1_048_576,
+        output_token_limit=65_536,
+    )
+    client = GeminiClient("test-key-123", client_factory=lambda _: mock_genai_client)
+    info = await client.get_model_info("gemini-4-hydrogen")
+
+    assert info is not None
+    assert info.id == "gemini-4-hydrogen"
+    assert info.input_token_limit == 1_048_576
+    assert info.output_token_limit == 65_536
+    assert await client.get_model_info("   ") is None
+
+
 def test_parse_gemini_version() -> None:
     """Version parser should extract major/minor versions for Gemini models only."""
     assert parse_gemini_version("gemini-4-hydrogen") == (4, 0)

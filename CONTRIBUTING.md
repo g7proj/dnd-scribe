@@ -39,8 +39,8 @@ Thank you for your interest in contributing to **DnD Scribe**! This guide covers
 
 1. **English-Only Codebase & Docs:** All source code, identifiers, UI strings, Google-style docstrings, comments, commit messages, and documentation files must be written in clear, idiomatic **English**.
 2. **Strict Core / UI Separation:**
-   - `src/core/` holds configuration persistence (`platformdirs`), prompt templates, audio transcoding (`imageio-ffmpeg`), Gemini API integration (`google-genai`), and async pipeline orchestration. It must **never** import `flet`.
-   - `src/ui/` holds Flet presentation views, components, and themes. It must **never** import or call `google.genai`, `imageio_ffmpeg`, `subprocess`, or blocking I/O inside UI callbacks.
+   - `src/core/` holds configuration persistence (`platformdirs`), prompt templates, audio transcoding/splitting (`imageio-ffmpeg`), Gemini API integration (`google-genai`), pre-flight checks, OS helpers, and async pipeline orchestration. It must **never** import `webview`.
+   - `src/ui/` holds the `pywebview` window launcher, `DesktopBridge`, and offline web assets (`src/ui/web/`). It must **never** import `google.genai`, `imageio_ffmpeg`, or `subprocess`.
 3. **Typing, Validation & Security:**
    - Follow PEP 8 (`ruff`) and strict typing (`mypy --strict`).
    - Use Pydantic v2 models for configuration and data transfer objects.

@@ -14,19 +14,21 @@
 
 ## Overview
 
-**DnD Scribe** is an open-source, cross-platform desktop application (Windows and macOS) built with **Python** and **Flet**. It takes long tabletop RPG audio recordings, optimizes them locally into lightweight mono MP3 files using a bundled `ffmpeg` binary, uploads them to the Google Gemini Files API, and generates clean, diarized, NotebookLM-ready Markdown (`*_notes.md`) summaries tailored to your party roster.
+**DnD Scribe** is an open-source, cross-platform desktop application (Windows and macOS) built with **Python** and **pywebview** (native WebView2/WebKit window with an offline Obsidian-inspired UI). It takes long tabletop RPG audio recordings, optimizes them locally into lightweight mono MP3 files using a bundled `ffmpeg` binary, uploads them to the Google Gemini Files API, and generates clean, diarized, NotebookLM-ready Markdown (`*_notes.md`) summaries tailored to your party roster.
 
 ---
 
 ## Key Features
 
 - **Secure Local API Key Storage:** Configure your `GEMINI_API_KEY` directly in the app and persist it locally via `platformdirs`—never hardcoded, committed, or written to logs.
-- **Dynamic Gemini Model Selection:** Automatically fetches available models from the Gemini API (`client.models.list()`) and filters them to transcription-ready **Gemini 4+** models (excluding legacy, image, and TTS models, with an optional toggle to show preview or dated releases).
-- **Single-File & Batch Folder Processing:** Transcribe a single recording (`.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) or point DnD Scribe at a session folder to batch-process recordings, automatically skipping files that already have a generated `*_notes.md`.
+- **Dynamic Gemini 4+ Model Selection & Live Token Limits:** Automatically fetches available models from the Gemini API (`client.models.list()`), filters to transcription-ready **Gemini 4+** models (with an optional toggle for preview/dated releases), and displays live API `input_token_limit` / `output_token_limit` figures.
+- **Pre-Flight Queue & Free Tier Estimator:** Scans selected files or folders before starting, shows per-file durations, skip vs. overwrite status, estimated token/request counts against live Gemini API context limits, and warns when Free Tier chunking is recommended.
+- **Single-File & Batch Folder Processing:** Transcribe a single recording (`.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) or batch-process a session folder (skipping existing `*_notes.md` files by default, with an optional **Overwrite existing** switch).
+- **Output Language Selector:** Choose *Auto (Match Audio Language)* or force a specific output language (English, Italian, Spanish, French, German, Portuguese) without editing the prompt.
 - **Zero-Dependency Embedded Audio Conversion:** Uses `imageio-ffmpeg` (bundled `ffmpeg`) to convert any supported audio into mono 64 kbps MP3 inside a temporary directory before upload—no system `ffmpeg` installation required.
-- **Party Roster & Campaign Presets:** Manage your table's players, characters, classes/roles, and Dungeon Master flag in an interactive roster table, with support for saving and loading campaign presets.
-- **Hidden Advanced System Prompt & Free Tier Chunking:** Customize the system prompt inside a collapsible **Advanced Settings** drawer with `{party_info}` placeholder injection and **Reset to Default**, or enable **Free Tier Chunked Mode** (default **60 min** silence-aligned chunks, **60s** overlap, **65s** cooldown pacing, Map-Reduce summary synthesis, and automatic checkpoint resume).
-- **Non-Blocking Async Pipeline:** Audio conversion, upload, server processing polling, content generation, and temporary/remote cleanup run asynchronously with real-time progress logs.
+- **Simplified Party Roster & Campaign Presets:** Manage your table's players, characters, and Dungeon Master flag with auto-saved working edits and named campaign presets.
+- **Free Tier Chunking & Advanced Prompt Editor:** Enable **Free Tier Chunked Mode** (default **60 min** silence-aligned chunks, **60s** overlap, **65s** cooldown pacing, Map-Reduce synthesis, and automatic checkpoint resume) and customize the system prompt with `{party_info}` and `{output_language}` placeholders.
+- **Live Stepper & Built-in Markdown Preview:** Watch the 5-step pipeline stepper and logs in real time, then preview generated `*_notes.md` files in-app with one-click **Copy Markdown**, **Open File**, and **Open Folder** actions.
 
 ---
 
@@ -83,26 +85,30 @@ python -m src.main
 
 ## Building Standalone Executables
 
-DnD Scribe uses Flet's packaging toolchain to produce standalone desktop bundles with `imageio-ffmpeg` included.
+DnD Scribe can be packaged into standalone Windows (`.exe`) and macOS (`.app`) bundles with **PyInstaller**, bundling `src/ui/web/` assets and `imageio-ffmpeg`.
 
 ### Windows (`.exe`)
 
 ```powershell
-flet build windows
-# Or for a single-file desktop package:
-flet pack src/main.py --name "DnD Scribe"
+pip install pyinstaller
+pyinstaller --noconfirm --windowed --name "DnD Scribe" `
+  --add-data "src/ui/web;src/ui/web" `
+  --collect-all imageio_ffmpeg `
+  src/main.py
 ```
 
 ### macOS (`.app`)
 
 ```bash
-flet build macos
-# Or using flet pack:
-flet pack src/main.py --name "DnD Scribe"
+pip install pyinstaller
+pyinstaller --noconfirm --windowed --name "DnD Scribe" \
+  --add-data "src/ui/web:src/ui/web" \
+  --collect-all imageio_ffmpeg \
+  src/main.py
 ```
 
 > [!TIP]
-> Ensure you run packaging commands on the target OS (Windows for `.exe`, macOS for `.app`) inside your activated virtual environment. See [Architecture Guide — Packaging](docs/ARCHITECTURE.md#packaging--cross-platform-distribution) for details.
+> Ensure you run packaging commands on the target OS (Windows for `.exe`, macOS for `.app`) inside your activated virtual environment. See [Architecture Guide — Packaging](docs/ARCHITECTURE.md#7-packaging--cross-platform-distribution) for details.
 
 ---
 
