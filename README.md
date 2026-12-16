@@ -27,8 +27,18 @@
 - **Output Language Selector:** Choose *Auto (Match Audio Language)* or force a specific output language (English, Italian, Spanish, French, German, Portuguese) without editing the prompt.
 - **Zero-Dependency Embedded Audio Conversion:** Uses `imageio-ffmpeg` (bundled `ffmpeg`) to convert any supported audio into mono 64 kbps MP3 inside a temporary directory before upload—no system `ffmpeg` installation required.
 - **Simplified Party Roster & Campaign Presets:** Manage your table's players, characters, and Dungeon Master flag with auto-saved working edits and named campaign presets.
-- **Free Tier Chunking & Advanced Prompt Editor:** Enable **Free Tier Chunked Mode** (default **60 min** silence-aligned chunks, **60s** overlap, **65s** cooldown pacing, Map-Reduce synthesis, and automatic checkpoint resume) and customize the system prompt with `{party_info}` and `{output_language}` placeholders.
+- **2-Phase Pipeline, API Plan & Chunking:** Runs a dedicated 2-phase workflow (Phase 1: **Chunk Diarization Prompt** for clean diarized transcripts; Phase 2: **Final Summary Prompt** on the merged transcript for one unified `## 1. Structured Session Summary` + one continuous `## 2. Cleaned Diarized Transcript`). **60-minute** silence-aligned chunking (`60s` overlap) stays enabled by default on both **Free Tier** (`65s` safety cooldown) and **Paid Tier** (`0s` back-to-back execution) to prevent compression and hallucinations on long sessions. Both prompts support `{party_info}` and `{output_language}` placeholders.
 - **Live Stepper, Copyable Activity Log & Light/Dark Themes:** Watch the 5-step pipeline stepper and selectable, one-click copyable **Activity Log** in real time, switch between **Light** and **Dark** themes from the sidebar, and preview generated `*_notes.md` files in-app with **Copy Markdown**, **Open File**, and **Open Folder** actions.
+
+---
+
+## API Key & Privacy
+
+- **Local Key Storage:** Your `GEMINI_API_KEY` is stored only in your local user configuration directory via `platformdirs` and is never hardcoded, committed, or written to logs.
+- **Free Tier vs. Paid Tier:**
+  - **Free Tier:** Applies a configurable safety cooldown (default `65s`) between chunks, before the Phase 2 summary call, and between batch files to respect strict RPM/TPM limits. Under Google's Gemini API Free Tier terms, audio files and prompts sent to the API may be used by Google to train and improve its models.
+  - **Paid Tier (Billing Enabled):** Runs chunks back-to-back with `0s` cooldown while retaining automatic exponential-backoff retries if an unexpected `429` or `503` occurs. According to Google's API terms, Paid Tier prompts and audio are not used to train models.
+- **Why 60-Minute Chunking Stays Enabled on Paid Tier:** Keeping 60-minute silence-aligned chunking active on both plans prevents long-context compression and hallucinations, ensuring consistent diarization across multi-hour sessions.
 
 ---
 

@@ -70,7 +70,8 @@ async def test_pipeline_single_file_writes_notes_and_cleans_up(
     summary = await pipeline.run(
         sample_audio_file,
         model="gemini-2.5-pro",
-        prompt_template="Roster:\n{party_info}",
+        chunk_prompt_template="Roster:\n{party_info}",
+        summary_prompt_template="Summary:\n{party_info}",
         party_members=sample_members,
         on_progress=events.append,
     )
@@ -80,7 +81,10 @@ async def test_pipeline_single_file_writes_notes_and_cleans_up(
     assert summary.skipped == 0
     assert summary.failed == 0
     assert expected_md.is_file()
-    assert "Session 1 Notes" in expected_md.read_text(encoding="utf-8")
+    output_text = expected_md.read_text(encoding="utf-8")
+    assert "## 1. Structured Session Summary" in output_text
+    assert "## 2. Cleaned Diarized Transcript" in output_text
+    assert "Session 1 Notes" in output_text
     mock_genai_client.files.delete.assert_called_once_with(name="files/abc123")
     assert created_temp_dirs and not created_temp_dirs[0].exists()
     assert any(e.stage == PipelineStage.COMPLETED for e in events)
@@ -118,7 +122,8 @@ async def test_pipeline_batch_skips_existing_notes(
     summary = await pipeline.run(
         batch_dir,
         model="gemini-2.5-pro",
-        prompt_template="Roster:\n{party_info}",
+        chunk_prompt_template="Roster:\n{party_info}",
+        summary_prompt_template="Summary:\n{party_info}",
         party_members=sample_members,
     )
 
@@ -155,7 +160,7 @@ async def test_pipeline_cleans_up_remote_file_on_generation_failure(
     summary = await pipeline.run(
         sample_audio_file,
         model="gemini-2.5-pro",
-        prompt_template="{party_info}",
+        chunk_prompt_template="{party_info}",
         party_members=sample_members,
     )
 
@@ -198,12 +203,14 @@ async def test_pipeline_halts_batch_on_rate_limit_and_handles_cancel(
     )
     pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
 
+    no_retry_cfg = ChunkingConfig(enabled=False, max_rate_limit_retries=0)
     with pytest.raises(RateLimitError):
         await pipeline.run(
             batch_dir,
             model="gemini-2.5-pro",
-            prompt_template="{party_info}",
+            chunk_prompt_template="{party_info}",
             party_members=sample_members,
+            chunking=no_retry_cfg,
         )
 
     cancel_event = asyncio.Event()
@@ -211,7 +218,7 @@ async def test_pipeline_halts_batch_on_rate_limit_and_handles_cancel(
     summary = await pipeline.run(
         batch_dir,
         model="gemini-2.5-pro",
-        prompt_template="{party_info}",
+        chunk_prompt_template="{party_info}",
         party_members=sample_members,
         cancel_event=cancel_event,
     )
@@ -271,12 +278,7 @@ async def test_pipeline_chunked_map_reduce_and_resume(
 
     # First run: chunk 1 succeeds, chunk 2 hits daily RPD quota -> checkpoint saved!
     mock_genai_client.models.generate_content.side_effect = [
-        SimpleNamespace(
-            text=(
-                "## 1. Structured Session Summary\n- Met Eldrin.\n\n"
-                "## 2. Cleaned Diarized Transcript\n**[Denis / Resner]:** Hail, Eldrin!"
-            )
-        ),
+        SimpleNamespace(text="**[Denis / Resner]:** Hail, Eldrin!"),
         DailyLimitError("Requests per day quota exceeded (RPD)"),
     ]
 
@@ -293,6 +295,7 @@ async def test_pipeline_chunked_map_reduce_and_resume(
     )
     chunk_cfg = ChunkingConfig(
         enabled=True,
+        is_free_tier=True,
         chunk_duration_minutes=60,
         overlap_seconds=60,
         request_delay_seconds=0,
@@ -303,7 +306,8 @@ async def test_pipeline_chunked_map_reduce_and_resume(
         await pipeline.run(
             sample_audio_file,
             model="gemini-4-hydrogen",
-            prompt_template="Roster:\n{party_info}",
+            chunk_prompt_template="Roster:\n{party_info}",
+            summary_prompt_template="Summary:\n{party_info}",
             party_members=sample_members,
             chunking=chunk_cfg,
         )
@@ -311,19 +315,14 @@ async def test_pipeline_chunked_map_reduce_and_resume(
     assert len(list(ckpt_dir.glob("*.json"))) == 1
     assert mock_genai_client.files.delete.call_count == 2
 
-    # Second run: chunk 1 is resumed from checkpoint, chunk 2 + synthesis run!
+    # Second run: chunk 1 is resumed from checkpoint, chunk 2 + Phase 2 global summary run!
     captured_prompts: list[str] = []
 
-    def generate_resume(*, model: str, contents: list[object]) -> SimpleNamespace:
-        prompt_text = str(contents[-1])
+    def generate_resume(*, model: str, contents: object) -> SimpleNamespace:
+        prompt_text = str(contents[-1]) if isinstance(contents, list) else str(contents)
         captured_prompts.append(prompt_text)
         if len(captured_prompts) == 1:
-            return SimpleNamespace(
-                text=(
-                    "## 1. Structured Session Summary\n- Entered vault.\n\n"
-                    "## 2. Cleaned Diarized Transcript\n**[Zac / Speranza]:** Watch the traps!"
-                )
-            )
+            return SimpleNamespace(text="**[Zac / Speranza]:** Watch the traps!")
         return SimpleNamespace(
             text="## 1. Structured Session Summary\n- Met Eldrin and entered vault."
         )
@@ -332,21 +331,24 @@ async def test_pipeline_chunked_map_reduce_and_resume(
     summary = await pipeline.run(
         sample_audio_file,
         model="gemini-4-hydrogen",
-        prompt_template="Roster:\n{party_info}",
+        chunk_prompt_template="Roster:\n{party_info}",
+        summary_prompt_template="Summary:\n{party_info}",
         party_members=sample_members,
         chunking=chunk_cfg,
     )
 
     assert summary.processed == 1
-    assert len(captured_prompts) == 2  # Chunk 2 + Synthesis (Chunk 1 skipped via checkpoint!)
+    assert len(captured_prompts) == 2  # Chunk 2 + Phase 2 Summary (Chunk 1 skipped via checkpoint!)
     assert "Hail, Eldrin!" in captured_prompts[0]
-    assert "Met Eldrin." in captured_prompts[0]
+    assert "Hail, Eldrin!" in captured_prompts[1]
+    assert "Watch the traps!" in captured_prompts[1]
     assert list(ckpt_dir.glob("*.json")) == []  # Checkpoint cleaned up on completion
 
     output_text = get_output_markdown_path(sample_audio_file).read_text(encoding="utf-8")
+    assert output_text.count("## 1. Structured Session Summary") == 1
+    assert output_text.count("## 2. Cleaned Diarized Transcript") == 1
+    assert "### Part " not in output_text
     assert "Met Eldrin and entered vault." in output_text
-    assert "### Part 1 (00:00 - 01:00:00)" in output_text
-    assert "### Part 2 (01:00:00 - 02:00:00)" in output_text
     assert "**[Denis / Resner]:** Hail, Eldrin!" in output_text
     assert "**[Zac / Speranza]:** Watch the traps!" in output_text
 
@@ -373,7 +375,8 @@ async def test_pipeline_retries_transient_rate_limit(
 
     mock_genai_client.models.generate_content.side_effect = [
         TransientLimitError("Per-minute TPM limit exceeded"),
-        SimpleNamespace(text="# Recovered Notes\n\nSuccess after retry."),
+        SimpleNamespace(text="**[Denis / Resner]:** Recovered transcript line."),
+        SimpleNamespace(text="## 1. Structured Session Summary\n- Success after retry."),
     ]
     gemini = GeminiClient(
         "test-key-123",
@@ -410,13 +413,14 @@ async def test_pipeline_retries_transient_rate_limit(
     summary = await pipeline.run(
         sample_audio_file,
         model="gemini-4-hydrogen",
-        prompt_template="{party_info}",
+        chunk_prompt_template="{party_info}",
+        summary_prompt_template="{party_info}",
         party_members=sample_members,
         chunking=chunk_cfg,
     )
 
     assert summary.processed == 1
-    assert "Recovered Notes" in get_output_markdown_path(sample_audio_file).read_text(
+    assert "Success after retry." in get_output_markdown_path(sample_audio_file).read_text(
         encoding="utf-8"
     )
 
@@ -444,7 +448,8 @@ async def test_pipeline_retries_transient_503_unavailable(
     mock_genai_client.models.generate_content.side_effect = [
         UnavailableError("Model experiencing high demand"),
         UnavailableError("Still busy"),
-        SimpleNamespace(text="# Notes After Spike\n\nSuccess after 503 backoff."),
+        SimpleNamespace(text="**[Gianluca - DM]:** Success after 503 backoff."),
+        SimpleNamespace(text="## 1. Structured Session Summary\n- Summary complete."),
     ]
     gemini = GeminiClient(
         "test-key-123",
@@ -462,7 +467,7 @@ async def test_pipeline_retries_transient_503_unavailable(
     summary = await pipeline.run(
         sample_audio_file,
         model="gemini-4-hydrogen",
-        prompt_template="{party_info}",
+        chunk_prompt_template="{party_info}",
         party_members=sample_members,
         on_progress=events.append,
     )
@@ -476,3 +481,98 @@ async def test_pipeline_retries_transient_503_unavailable(
     assert "Success after 503 backoff." in get_output_markdown_path(
         sample_audio_file
     ).read_text(encoding="utf-8")
+
+
+async def test_pipeline_paid_tier_skips_cooldown_between_chunks(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Paid Tier (is_free_tier=False) should run chunks back-to-back with 0s cooldown."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    async def fake_split(
+        mp3_path: Path,
+        output_dir: Path,
+        **_kwargs: object,
+    ) -> list[AudioChunk]:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        p1 = output_dir / "part_01.mp3"
+        p2 = output_dir / "part_02.mp3"
+        p1.write_bytes(b"P1")
+        p2.write_bytes(b"P2")
+        return [
+            AudioChunk(
+                index=1,
+                total_chunks=2,
+                path=p1,
+                start_seconds=0.0,
+                content_start_seconds=0.0,
+                end_seconds=3600.0,
+            ),
+            AudioChunk(
+                index=2,
+                total_chunks=2,
+                path=p2,
+                start_seconds=3540.0,
+                content_start_seconds=3600.0,
+                end_seconds=7200.0,
+            ),
+        ]
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    converter.split_mp3_into_chunks = AsyncMock(side_effect=fake_split)
+    mock_genai_client.models.generate_content.side_effect = [
+        SimpleNamespace(
+            text="**[Denis / Resner]:** Part one.\n\n---\n*Fine prima parte (00:00 - 01:00:00)*"
+        ),
+        SimpleNamespace(
+            text="*End of part 1*\n---\n**[Zac / Speranza]:** Part two.\n\n---\n*End of Part 2*"
+        ),
+        SimpleNamespace(text="## 1. Structured Session Summary\n- Paid tier summary."),
+    ]
+
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(
+        gemini_client=gemini,
+        audio_converter=converter,
+        checkpoint_dir=tmp_path / "ckpts_paid",
+    )
+    paid_cfg = ChunkingConfig(
+        enabled=True,
+        is_free_tier=False,
+        chunk_duration_minutes=60,
+        overlap_seconds=60,
+        request_delay_seconds=65,
+    )
+
+    events: list[ProgressEvent] = []
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        chunk_prompt_template="{party_info}",
+        summary_prompt_template="{party_info}",
+        party_members=sample_members,
+        chunking=paid_cfg,
+        on_progress=events.append,
+    )
+
+    assert summary.processed == 1
+    assert not any(e.stage == PipelineStage.WAITING for e in events)
+    assert any("Paid Tier active: skipping inter-chunk cooldown" in e.message for e in events)
+    output_text = get_output_markdown_path(sample_audio_file).read_text(encoding="utf-8")
+    assert "Fine prima parte" not in output_text
+    assert "End of part" not in output_text
+    assert "End of Part 2" not in output_text
+    assert "---" not in output_text
+    assert "**[Denis / Resner]:** Part one.\n\n**[Zac / Speranza]:** Part two." in output_text

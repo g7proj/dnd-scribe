@@ -1,4 +1,4 @@
-"""Default system prompt template and party roster formatting utilities."""
+"""Default prompt templates and party roster formatting utilities for 2-phase transcription."""
 
 import re
 from collections.abc import Sequence
@@ -6,33 +6,76 @@ from typing import Protocol
 
 PARTY_INFO_PLACEHOLDER: str = "{party_info}"
 OUTPUT_LANGUAGE_PLACEHOLDER: str = "{output_language}"
+
+_LEADING_TRANSCRIPT_HEADING_PATTERN = re.compile(
+    r"^\s*#{1,3}\s+(?:\d+\.\s*)?.*transcript.*\n*",
+    re.IGNORECASE,
+)
 _TRANSCRIPT_HEADING_PATTERN = re.compile(
     r"^(#{1,3}\s+(?:\d+\.\s*)?.*transcript.*)$",
     re.IGNORECASE | re.MULTILINE,
 )
+_HORIZONTAL_RULE_PATTERN = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
+_BOUNDARY_MARKER_PATTERN = re.compile(
+    r"^\s*(?:[*_`~\[\(\s]*)"
+    r"(?:"
+    r"(?:end|fine|inizio|start|beginning)\s+(?:of\s+)?(?:part|parte|segment|segmento|chunk|blocco)\b.*"
+    r"|(?:fine|inizio)\s+(?:prima|seconda|terza|quarta|quinta|\d+[ª°a]?)\s+(?:parte|sezione)\b.*"
+    r"|(?:part|parte)\s+\d+\s*(?:\([^)]*\))?\s*$"
+    r"|(?:continues|continua)\s+(?:in|nella)\s+(?:next|prossima|successiva)\s+(?:part|parte)\b.*"
+    r")"
+    r"(?:[*_`~\]\)\s]*)$",
+    re.IGNORECASE,
+)
 
-DEFAULT_SYSTEM_PROMPT: str = """\
-Analyze this Dungeons & Dragons (TTRPG) session audio recording and produce clean, \
-well-structured Markdown notes suitable for importing into NotebookLM.
+DEFAULT_CHUNK_PROMPT: str = """\
+Transcribe and diarize this Dungeons & Dragons (TTRPG) session audio segment into \
+clean, readable Markdown dialogue.
 
 Table Participants:
 {party_info}
 
-Complete both sections below using clear, idiomatic Markdown:
+Output Language:
+{output_language}
 
-## 1. Structured Session Summary
-- **Chronological Key Events:** Organize major plot developments scene by scene.
-- **NPCs Encountered:** List each NPC's name, role, attitude toward the party, \
+Instructions:
+- Produce ONLY the cleaned, diarized transcript of in-game dialogue, narration, and \
+relevant actions. Do NOT write a session summary, recap, or intro/outro commentary.
+- Attribute each line clearly to the speaker (for example, `**[Player / Character]:**` \
+or `**[Player - DM]:**`).
+- Omit technical pauses, off-topic real-life table chatter, and repetitive dice \
+arithmetic, while preserving all roleplay, tactical decisions, DM descriptions, and \
+consequential roll outcomes.
+- Output ONLY the raw diarized dialogue and narration lines. Do NOT add part headers, \
+closing footers, timestamps, markers such as "End of part X" or "Fine prima parte", or \
+horizontal rules (`---`) at the beginning or end of your response.
+"""
+
+DEFAULT_SUMMARY_PROMPT: str = """\
+Analyze the complete Dungeons & Dragons (TTRPG) session transcript below and produce a \
+clean, well-structured Markdown summary ready for importing into NotebookLM.
+
+Table Participants:
+{party_info}
+
+Output Language:
+{output_language}
+
+Instructions:
+- Produce ONLY `## 1. Structured Session Summary` containing these subsections:
+  - **Chronological Key Events:** Organize major plot developments scene by scene.
+  - **NPCs Encountered:** List each NPC's name, role, attitude toward the party, \
 and key statements or requests.
-- **Locations Explored:** Describe places visited, notable environmental details, and hazards.
-- **Quests, Clues & Mysteries:** Summarize new leads, active objectives, and resolved threads.
-- **Loot, Magic Items & Rewards:** Record treasure, equipment, gold, and story rewards acquired.
-
-## 2. Cleaned Diarized Transcript
-- Transcribe relevant dialogue and in-game actions, attributing each line to the speaker \
-(for example, `**[Player / Character]:**` or `**[Player - DM]:**`).
-- Omit technical pauses, off-topic table chatter, and repetitive dice arithmetic, while \
-preserving all roleplay, tactical decisions, DM descriptions, and consequential roll outcomes.
+  - **Locations Explored:** Describe places visited, notable environmental details, \
+and hazards.
+  - **Quests, Clues & Mysteries:** Summarize new leads, active objectives, and \
+resolved threads.
+  - **Loot, Magic Items & Rewards:** Record treasure, equipment, gold, and story \
+rewards acquired.
+- Deduplicate any overlapping details across the session while preserving \
+chronological flow.
+- Do NOT reproduce or invent a transcript section; the full diarized transcript will \
+be appended separately.
 """
 
 
@@ -102,26 +145,29 @@ def format_party_info(members: Sequence[PartyMemberLike]) -> str:
     return "\n".join(lines)
 
 
-def render_system_prompt(
+def render_prompt_template(
     template: str,
     members: Sequence[PartyMemberLike],
     *,
     output_language: str = "auto",
+    fallback_template: str = DEFAULT_CHUNK_PROMPT,
 ) -> str:
-    """Inject formatted party information and output language into a prompt template.
+    """Inject formatted party info and output language into a prompt template.
 
     Uses literal string replacement so unrelated curly braces in user-customized
     prompts never raise formatting exceptions.
 
     Args:
-        template: Prompt template string, typically containing ``{party_info}``.
+        template: Prompt template string, typically containing ``{party_info}``
+            and ``{output_language}``.
         members: Party roster to inject.
         output_language: Desired Markdown output language or ``"auto"``.
+        fallback_template: Template to use if ``template`` is blank.
 
     Returns:
-        Rendered prompt ready to send to Gemini.
+        Rendered prompt string.
     """
-    base = template.strip() or DEFAULT_SYSTEM_PROMPT
+    base = template.strip() or fallback_template
     party_block = format_party_info(members)
     language_instruction = format_output_language_instruction(output_language)
 
@@ -133,29 +179,6 @@ def render_system_prompt(
     if OUTPUT_LANGUAGE_PLACEHOLDER in rendered:
         return rendered.replace(OUTPUT_LANGUAGE_PLACEHOLDER, language_instruction)
     return f"{rendered}\n\nOutput Language:\n{language_instruction}"
-
-
-def split_summary_and_transcript(markdown_text: str) -> tuple[str, str]:
-    """Split generated session Markdown into summary and transcript sections.
-
-    Args:
-        markdown_text: Raw Markdown output from Gemini for a single chunk.
-
-    Returns:
-        Tuple of ``(summary_section, transcript_section)``. If no transcript heading is
-        detected, ``transcript_section`` is an empty string.
-    """
-    cleaned = markdown_text.strip()
-    if not cleaned:
-        return ("", "")
-
-    match = _TRANSCRIPT_HEADING_PATTERN.search(cleaned)
-    if not match:
-        return (cleaned, "")
-
-    summary_part = cleaned[: match.start()].strip()
-    transcript_part = cleaned[match.end() :].strip()
-    return (summary_part, transcript_part)
 
 
 def extract_transcript_tail(
@@ -192,19 +215,18 @@ def render_chunk_prompt(
     template: str,
     members: Sequence[PartyMemberLike],
     *,
-    chunk_index: int,
-    total_chunks: int,
-    overlap_seconds: int,
-    start_label: str,
-    end_label: str,
+    chunk_index: int = 1,
+    total_chunks: int = 1,
+    overlap_seconds: int = 60,
+    start_label: str = "00:00:00",
+    end_label: str = "00:00:00",
     output_language: str = "auto",
-    rolling_summary: str = "",
     previous_transcript_tail: str = "",
 ) -> str:
-    """Build a chunk-aware prompt preserving speaker continuity and overlap safety.
+    """Build a Phase 1 audio transcription prompt with optional chunk continuity rules.
 
     Args:
-        template: Base system prompt template.
+        template: Base chunk diarization prompt template.
         members: Active party roster.
         chunk_index: 1-based index of the current audio segment.
         total_chunks: Total number of segments in the session.
@@ -212,34 +234,32 @@ def render_chunk_prompt(
         start_label: Formatted start timestamp for this segment.
         end_label: Formatted end timestamp for this segment.
         output_language: Desired Markdown output language or ``"auto"``.
-        rolling_summary: Accumulated summary points from earlier segments.
         previous_transcript_tail: Trailing transcript lines from the prior segment.
 
     Returns:
-        Rendered prompt tailored for the given chunk.
+        Rendered Phase 1 prompt tailored for the given audio segment.
     """
-    base = render_system_prompt(template, members, output_language=output_language)
+    base = render_prompt_template(
+        template,
+        members,
+        output_language=output_language,
+        fallback_template=DEFAULT_CHUNK_PROMPT,
+    )
+    if total_chunks <= 1:
+        return base
+
     sections: list[str] = [
         base,
         (
             f"### Chunk Context (Part {chunk_index} of {total_chunks}, "
             f"Time Range: {start_label} - {end_label})\n"
-            "Analyze only this audio segment while keeping names, NPCs, and speaker "
+            "Transcribe ONLY this audio segment while keeping names, NPCs, and speaker "
             "attributions consistent with the rest of the session."
         ),
     ]
 
     if chunk_index > 1:
         continuity_lines: list[str] = ["### Continuity & Overlap Rules"]
-        if rolling_summary.strip():
-            condensed = rolling_summary.strip()
-            if len(condensed) > 3500:
-                condensed = condensed[-3500:].lstrip()
-            continuity_lines.append(
-                "Summary of earlier parts (for entity, NPC, and plot continuity):\n"
-                f"{condensed}"
-            )
-
         if previous_transcript_tail.strip():
             continuity_lines.append(
                 "Last in-game lines already transcribed at the end of Part "
@@ -265,45 +285,85 @@ def render_chunk_prompt(
     return "\n\n".join(sections)
 
 
-def render_synthesis_prompt(
+def render_summary_prompt(
+    template: str,
     members: Sequence[PartyMemberLike],
-    chunk_summaries: Sequence[str],
+    full_transcript: str,
     *,
     output_language: str = "auto",
 ) -> str:
-    """Build a text-only Map-Reduce prompt to merge per-chunk summaries into one.
+    """Build the Phase 2 text-only prompt to summarize the full merged transcript.
 
     Args:
+        template: Base final summary prompt template.
         members: Active party roster.
-        chunk_summaries: Ordered per-chunk summary Markdown blocks.
+        full_transcript: Complete cleaned diarized transcript from Phase 1.
         output_language: Desired Markdown output language or ``"auto"``.
 
     Returns:
-        Prompt instructing Gemini to produce a unified ``Structured Session Summary``.
+        Rendered Phase 2 prompt ready for a single text-only Gemini call.
     """
-    party_block = format_party_info(members)
-    language_instruction = format_output_language_instruction(output_language)
-    joined = "\n\n---\n\n".join(
-        f"### Segment {idx}\n{summary.strip()}"
-        for idx, summary in enumerate(chunk_summaries, start=1)
-        if summary.strip()
+    base = render_prompt_template(
+        template,
+        members,
+        output_language=output_language,
+        fallback_template=DEFAULT_SUMMARY_PROMPT,
     )
-    return (
-        "You are merging partial Dungeons & Dragons session summaries from consecutive "
-        "segments of a single recording into one clean, unified Markdown summary ready "
-        "for NotebookLM.\n\n"
-        f"Table Participants:\n{party_block}\n\n"
-        f"Output Language:\n{language_instruction}\n\n"
-        "Instructions:\n"
-        "- Produce ONLY `## 1. Structured Session Summary` with these subsections:\n"
-        "  - **Chronological Key Events**\n"
-        "  - **NPCs Encountered**\n"
-        "  - **Locations Explored**\n"
-        "  - **Quests, Clues & Mysteries**\n"
-        "  - **Loot, Magic Items & Rewards**\n"
-        "- Deduplicate overlapping events, NPCs, and items across segments while keeping "
-        "chronological flow.\n"
-        "- Do NOT generate or invent a transcript section; transcripts will be appended "
-        "separately.\n\n"
-        f"Segment Summaries:\n\n{joined}"
+    cleaned_transcript = full_transcript.strip() or "(Empty transcript)"
+    return f"{base}\n\n### Full Diarized Session Transcript\n\n{cleaned_transcript}"
+
+
+def _is_boundary_artifact(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return True
+    return bool(
+        _HORIZONTAL_RULE_PATTERN.match(stripped)
+        or _BOUNDARY_MARKER_PATTERN.match(stripped)
     )
+
+
+def strip_chunk_artifacts(transcript_text: str) -> str:
+    """Remove leading/trailing separators and part-boundary markers from a chunk.
+
+    Only strips blank lines, horizontal rules (``---``), and part-boundary footers or
+    headers from the head and tail of ``transcript_text``, preserving the interior body.
+
+    Args:
+        transcript_text: Raw or cleaned transcript text for a single chunk.
+
+    Returns:
+        Transcript text with leading and trailing boundary artifacts removed.
+    """
+    lines = transcript_text.splitlines()
+    start = 0
+    end = len(lines)
+
+    while start < end and _is_boundary_artifact(lines[start]):
+        start += 1
+    while end > start and _is_boundary_artifact(lines[end - 1]):
+        end -= 1
+
+    return "\n".join(lines[start:end]).strip()
+
+
+def clean_chunk_transcript(transcript_text: str) -> str:
+    """Strip accidental transcript headings and boundary markers from a Phase 1 response."""
+    cleaned = transcript_text.strip()
+    if not cleaned:
+        return ""
+    without_heading = _LEADING_TRANSCRIPT_HEADING_PATTERN.sub("", cleaned, count=1).strip()
+    return strip_chunk_artifacts(without_heading)
+
+
+def clean_summary_markdown(summary_text: str) -> str:
+    """Ensure Phase 2 output starts cleanly and excludes duplicate transcript sections."""
+    cleaned = summary_text.strip()
+    if not cleaned:
+        return ""
+    match = _TRANSCRIPT_HEADING_PATTERN.search(cleaned)
+    if match:
+        cleaned = cleaned[: match.start()].strip()
+    if not cleaned.lstrip().startswith("## "):
+        return f"## 1. Structured Session Summary\n\n{cleaned}"
+    return cleaned

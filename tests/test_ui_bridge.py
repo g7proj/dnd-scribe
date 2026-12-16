@@ -60,6 +60,35 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
         assert theme_res == {"ok": True, "theme": "light"}
         assert bridge.get_initial_state()["theme"] == "light"
 
+        # Immediate API plan persistence
+        plan_res = bridge.set_api_plan(False)
+        assert plan_res["ok"] is True
+        assert plan_res["is_free_tier"] is False
+        assert bridge.get_initial_state()["chunking"]["is_free_tier"] is False
+
+        # Save settings with Paid Tier + split prompts
+        save_res = bridge.save_settings(
+            {
+                "api_key": "test-key-123",
+                "selected_model": "gemini-4-hydrogen",
+                "show_preview_models": False,
+                "output_language": "English",
+                "chunk_prompt": "Custom chunk prompt {party_info}",
+                "summary_prompt": "Custom summary prompt {party_info}",
+                "chunking": {
+                    "enabled": True,
+                    "is_free_tier": False,
+                    "chunk_duration_minutes": 60,
+                    "overlap_seconds": 60,
+                    "request_delay_seconds": 65,
+                },
+            }
+        )
+        assert save_res["ok"] is True
+        assert save_res["state"]["chunking"]["is_free_tier"] is False
+        assert save_res["state"]["chunk_prompt"] == "Custom chunk prompt {party_info}"
+        assert save_res["state"]["summary_prompt"] == "Custom summary prompt {party_info}"
+
         # Simulate a selected file via mock window dialog
         mock_window = MagicMock()
         mock_window.create_file_dialog.return_value = [str(audio_file)]

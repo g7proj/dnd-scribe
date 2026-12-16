@@ -44,14 +44,14 @@ async def test_preflight_batch_skip_overwrite_and_api_limits(tmp_path: Path) -> 
     assert report.total_files == 2
     assert report.skipped_files == 1
     assert report.pending_files == 1
-    assert report.total_estimated_requests == 1
+    assert report.total_estimated_requests == 2  # 1 audio call + 1 Phase 2 summary call
     assert report.model_input_token_limit == 300_000
     assert report.files[0].will_skip is True
     assert report.files[1].exceeds_model_context is True
     assert report.files[1].exceeds_free_tier_tpm is True
     assert len(report.warnings) == 2
 
-    # With overwrite + 60m chunking enabled: 2 pending files (1 chunk + 3 chunks+1 synthesis = 5)
+    # With overwrite + 60m chunking enabled: 2 pending files ((1 + 1) + (3 + 1) = 6)
     converter.get_audio_duration = AsyncMock(side_effect=[1800.0, 10800.0])
     chunked_report = await inspect_input_target(
         folder,
@@ -62,5 +62,5 @@ async def test_preflight_batch_skip_overwrite_and_api_limits(tmp_path: Path) -> 
     )
     assert chunked_report.skipped_files == 0
     assert chunked_report.pending_files == 2
-    assert chunked_report.total_estimated_requests == 5  # 1 + (3 chunks + 1 synthesis)
+    assert chunked_report.total_estimated_requests == 6
     assert chunked_report.warnings == []

@@ -79,19 +79,23 @@ Click **Start Transcription** to run the non-blocking pipeline. Track progress a
   - **Auto (Match Audio Language)** writes headings and notes in the primary language spoken in the recording.
   - Or pick **English**, **Italian**, **Spanish**, **French**, **German**, or **Portuguese** to force the output language while keeping spoken dialogue natural.
 
-### Free Tier / Long Audio Chunking
-If you use the Google Gemini **Free Tier** (e.g., `5 RPM`, `250K TPM`, `20 RPD`), open **Settings**:
-1. Enable **Split long audio into chunks (Free Tier mode)**.
-2. Defaults work out of the box for Free Tier:
-   - **Chunk (min):** `60` — Recordings shorter than this still run in one direct call.
+### API Plan (Free Tier vs. Paid Tier) & Long Audio Chunking
+Open **Settings** -> **Free Tier / Long Audio Chunking**:
+1. Choose your **API Plan**:
+   - **Free Tier:** Enables the configurable **Cooldown (sec)** (default `65s`) between chunks, before Phase 2 summary generation, and between batch files so rolling 1-minute TPM/RPM windows reset cleanly. Note the in-app **Privacy Notice**: under Google's Free Tier terms, uploaded audio and prompts may be used by Google to train models.
+   - **Paid Tier:** Disables the inter-chunk cooldown (`0s`, chunks run back-to-back) while still keeping automatic backoff retries for unexpected `429` or `503` responses. According to Google's API terms, Paid Tier prompts and audio are not used to train models.
+2. Keep **Split long audio into chunks** enabled (default on all plans):
+   - **Why keep 60-minute chunking on Paid Tier?** Splitting multi-hour sessions into `60`-minute silence-aligned segments prevents context compression and hallucinations, improving speaker diarization accuracy even when rate limits are not a concern.
+   - **Chunk (min):** `60` — Recordings shorter than this run Phase 1 in a single pass.
    - **Overlap (sec):** `60` — Leads each subsequent chunk with 60 seconds of prior audio for speaker continuity without duplicating dialogue (even across off-topic breaks).
-   - **Cooldown (sec):** `65` — Waits between API calls so rolling 1-minute TPM/RPM windows reset cleanly.
-3. DnD Scribe aligns cuts to natural pauses (`silencedetect`), carries rolling plot context across parts, merges all segment summaries via Map-Reduce, and saves local checkpoints so interrupted runs (or daily RPD limits) resume from the last completed part.
+3. DnD Scribe aligns cuts to natural pauses (`silencedetect`), runs Phase 1 across all chunks with local checkpoints (so daily RPD limits or interruptions resume cleanly), and then executes Phase 2 to produce one unified `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`.
 
-### Custom System Prompt
-1. In **Settings**, expand **Advanced System Prompt**.
-2. Keep `{party_info}` and `{output_language}` placeholders wherever you want DnD Scribe to inject the Party Roster and Output Language automatically.
-3. Click **Reset to Default** at any time, then **Save Settings**.
+### Customizing the 2-Phase Prompts
+1. In **Settings**, expand **Advanced Prompts (2-Phase Pipeline)**.
+2. Customize either prompt independently while keeping `{party_info}` and `{output_language}` placeholders:
+   - **1. Chunk Diarization Prompt:** Used in Phase 1 on each audio segment (instructed to output *only* the cleaned, diarized transcript without intermediate summaries).
+   - **2. Final Summary Prompt:** Used in Phase 2 in a single text-only call over the full merged transcript to generate `## 1. Structured Session Summary`.
+3. Click **Reset to Default** on either prompt at any time, then **Save Settings**.
 
 ---
 

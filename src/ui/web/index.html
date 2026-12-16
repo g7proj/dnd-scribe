@@ -316,14 +316,26 @@
 
           <div class="card">
             <h2>Free Tier / Long Audio Chunking</h2>
-            <p class="card-hint">Recommended if you hit Free Tier limits (e.g. 5 RPM, 250K TPM, 20 RPD). Splits long recordings on natural pauses with overlap and automatic resume checkpoints.</p>
+            <p class="card-hint">60-minute silence-aligned chunking is enabled by default on all plans to prevent compression and hallucinations on long sessions.</p>
+
+            <div class="field-group">
+              <span>API Plan</span>
+              <div class="segmented" role="group" aria-label="Gemini API Plan">
+                <button class="seg-btn active" id="plan-free-btn" type="button" data-plan="free">Free Tier</button>
+                <button class="seg-btn" id="plan-paid-btn" type="button" data-plan="paid">Paid Tier</button>
+              </div>
+            </div>
+
+            <div class="notice-banner notice-warning" id="tier-notice-box" role="note">
+              Privacy Notice: Under Google's Gemini API Free Tier terms, audio files and prompts sent to the API may be used by Google to train and improve its models. Switch to a Paid Tier (billing enabled) if you want your recordings excluded from model training.
+            </div>
 
             <label class="switch-label">
               <span class="toggle-control">
                 <input type="checkbox" id="chunking-enabled-toggle" />
                 <span class="toggle-slider" aria-hidden="true"></span>
               </span>
-              <span>Split long audio into chunks (Free Tier mode)</span>
+              <span>Split long audio into chunks (recommended for all plans)</span>
             </label>
 
             <div class="triple-grid" id="chunking-fields">
@@ -338,6 +350,7 @@
               <label class="field-group">
                 <span>Cooldown (sec)</span>
                 <input type="number" id="chunk-delay-input" min="0" max="300" value="65" />
+                <span class="field-hint hidden" id="cooldown-paid-hint">Disabled on Paid Tier — chunks run back-to-back</span>
               </label>
             </div>
           </div>
@@ -347,14 +360,31 @@
           <details class="prompt-details">
             <summary>
               <div>
-                <strong>Advanced System Prompt</strong>
-                <span class="small muted">Customize instructions while preserving <code>{party_info}</code> and <code>{output_language}</code></span>
+                <strong>Advanced Prompts (2-Phase Pipeline)</strong>
+                <span class="small muted">Customize Phase 1 &amp; Phase 2 prompts while preserving <code>{party_info}</code> and <code>{output_language}</code></span>
               </div>
             </summary>
             <div class="prompt-body">
-              <textarea id="system-prompt-textarea" rows="12"></textarea>
-              <div class="prompt-actions">
-                <button class="btn btn-secondary btn-sm" id="reset-prompt-btn" type="button">Reset to Default</button>
+              <div class="prompt-section">
+                <div class="prompt-section-header">
+                  <div>
+                    <strong>1. Chunk Diarization Prompt</strong>
+                    <p class="card-hint">Phase 1 (Audio): Produces only the cleaned, diarized transcript per chunk without intermediate summaries.</p>
+                  </div>
+                  <button class="btn btn-secondary btn-sm" id="reset-chunk-prompt-btn" type="button">Reset to Default</button>
+                </div>
+                <textarea id="chunk-prompt-textarea" rows="9"></textarea>
+              </div>
+
+              <div class="prompt-section">
+                <div class="prompt-section-header">
+                  <div>
+                    <strong>2. Final Summary Prompt</strong>
+                    <p class="card-hint">Phase 2 (Text-Only): Generates the single unified <code>## 1. Structured Session Summary</code> from the full merged transcript.</p>
+                  </div>
+                  <button class="btn btn-secondary btn-sm" id="reset-summary-prompt-btn" type="button">Reset to Default</button>
+                </div>
+                <textarea id="summary-prompt-textarea" rows="9"></textarea>
               </div>
             </div>
           </details>

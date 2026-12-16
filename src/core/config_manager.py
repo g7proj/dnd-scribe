@@ -12,7 +12,7 @@ import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from src.core.exceptions import ConfigurationError
-from src.core.prompts import DEFAULT_SYSTEM_PROMPT
+from src.core.prompts import DEFAULT_CHUNK_PROMPT, DEFAULT_SUMMARY_PROMPT
 
 APP_NAME = "dnd-scribe"
 CONFIG_FILENAME = "config.json"
@@ -164,12 +164,18 @@ class CampaignPreset(BaseModel):
 class ChunkingConfig(BaseModel):
     """Settings governing long-audio splitting and rate-limit pacing."""
 
-    enabled: bool = False
+    enabled: bool = True
+    is_free_tier: bool = True
     chunk_duration_minutes: int = Field(default=60, ge=10, le=180)
     overlap_seconds: int = Field(default=60, ge=0, le=300)
     request_delay_seconds: int = Field(default=65, ge=0, le=300)
     max_rate_limit_retries: int = Field(default=2, ge=0, le=5)
     silence_search_window_seconds: int = Field(default=90, ge=0, le=300)
+
+    @property
+    def effective_request_delay_seconds(self) -> int:
+        """Return active cooldown seconds (0 on Paid Tier, configured delay on Free Tier)."""
+        return self.request_delay_seconds if self.is_free_tier else 0
 
 
 class AppConfig(BaseModel):
@@ -181,21 +187,24 @@ class AppConfig(BaseModel):
     output_language: str = "auto"
     theme: str = "dark"
     overwrite_existing: bool = False
-    system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    chunk_prompt: str = DEFAULT_CHUNK_PROMPT
+    summary_prompt: str = DEFAULT_SUMMARY_PROMPT
     active_preset: str | None = None
     presets: list[CampaignPreset] = Field(default_factory=list)
     working_roster: list[PartyMember] = Field(default_factory=list)
     last_input_dir: str | None = None
-    enable_chunking: bool = False
+    enable_chunking: bool = True
+    is_free_tier: bool = True
     chunk_duration_minutes: int = Field(default=60, ge=10, le=180)
     chunk_overlap_seconds: int = Field(default=60, ge=0, le=300)
     request_delay_seconds: int = Field(default=65, ge=0, le=300)
 
     @property
     def chunking_config(self) -> ChunkingConfig:
-        """Build a ``ChunkingConfig`` reflecting persisted chunking settings."""
+        """Build a ``ChunkingConfig`` reflecting persisted chunking and tier settings."""
         return ChunkingConfig(
             enabled=self.enable_chunking,
+            is_free_tier=self.is_free_tier,
             chunk_duration_minutes=self.chunk_duration_minutes,
             overlap_seconds=self.chunk_overlap_seconds,
             request_delay_seconds=self.request_delay_seconds,
@@ -211,10 +220,15 @@ class AppConfig(BaseModel):
     def _normalize_theme(cls, value: str) -> str:
         return "light" if value.strip().lower() == "light" else "dark"
 
-    @field_validator("system_prompt")
+    @field_validator("chunk_prompt")
     @classmethod
-    def _validate_system_prompt(cls, value: str) -> str:
-        return value if value.strip() else DEFAULT_SYSTEM_PROMPT
+    def _validate_chunk_prompt(cls, value: str) -> str:
+        return value if value.strip() else DEFAULT_CHUNK_PROMPT
+
+    @field_validator("summary_prompt")
+    @classmethod
+    def _validate_summary_prompt(cls, value: str) -> str:
+        return value if value.strip() else DEFAULT_SUMMARY_PROMPT
 
     def __repr__(self) -> str:
         """Return a safe string representation with the API key masked."""

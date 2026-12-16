@@ -653,14 +653,46 @@
     els.showPreviewToggle.checked = Boolean(cfg.show_preview_models);
     renderModelOptions(state.models, cfg.selected_model || "");
 
+    const FREE_TIER_PRIVACY_MSG =
+      "Privacy Notice: Under Google's Gemini API Free Tier terms, audio files and prompts sent to the API may be used by Google to train and improve its models. Switch to a Paid Tier (billing enabled) if you want your recordings excluded from model training.";
+    const PAID_TIER_NOTICE_MSG =
+      "Paid Tier selected: no cooldown between chunks. According to Google's API terms, paid-tier prompts and audio are not used to train models.";
+
+    const applyTierUI = (isFreeTier, storedDelay) => {
+      state.isFreeTier = Boolean(isFreeTier);
+      els.planFreeBtn.classList.toggle("active", state.isFreeTier);
+      els.planPaidBtn.classList.toggle("active", !state.isFreeTier);
+
+      if (state.isFreeTier) {
+        els.tierNoticeBox.className = "notice-banner notice-warning";
+        els.tierNoticeBox.textContent = FREE_TIER_PRIVACY_MSG;
+        els.chunkDelayInput.disabled = false;
+        els.chunkDelayInput.value = String(
+          storedDelay ?? state.savedFreeTierDelay ?? 65
+        );
+        els.cooldownPaidHint.classList.add("hidden");
+      } else {
+        if (!els.chunkDelayInput.disabled && Number(els.chunkDelayInput.value) > 0) {
+          state.savedFreeTierDelay = Number(els.chunkDelayInput.value);
+        }
+        els.tierNoticeBox.className = "notice-banner notice-neutral";
+        els.tierNoticeBox.textContent = PAID_TIER_NOTICE_MSG;
+        els.chunkDelayInput.disabled = true;
+        els.chunkDelayInput.value = "0";
+        els.cooldownPaidHint.classList.remove("hidden");
+      }
+    };
+
     const chunking = cfg.chunking || {};
-    els.chunkingEnabledToggle.checked = Boolean(chunking.enabled);
+    state.savedFreeTierDelay = chunking.request_delay_seconds ?? 65;
+    els.chunkingEnabledToggle.checked = Boolean(chunking.enabled ?? true);
     els.chunkMinutesInput.value = String(chunking.chunk_duration_minutes ?? 60);
     els.chunkOverlapInput.value = String(chunking.overlap_seconds ?? 60);
-    els.chunkDelayInput.value = String(chunking.request_delay_seconds ?? 65);
-    els.chunkingFields.classList.toggle("hidden", !chunking.enabled);
+    applyTierUI(chunking.is_free_tier ?? true, state.savedFreeTierDelay);
+    els.chunkingFields.classList.toggle("hidden", !els.chunkingEnabledToggle.checked);
     els.overwriteExistingToggle.checked = Boolean(cfg.overwrite_existing);
-    els.systemPromptTextarea.value = cfg.system_prompt || "";
+    els.chunkPromptTextarea.value = cfg.chunk_prompt || "";
+    els.summaryPromptTextarea.value = cfg.summary_prompt || "";
 
     populatePresets();
     renderRosterRows();
@@ -908,27 +940,79 @@
       }
     });
 
+    const FREE_TIER_PRIVACY_MSG =
+      "Privacy Notice: Under Google's Gemini API Free Tier terms, audio files and prompts sent to the API may be used by Google to train and improve its models. Switch to a Paid Tier (billing enabled) if you want your recordings excluded from model training.";
+    const PAID_TIER_NOTICE_MSG =
+      "Paid Tier selected: no cooldown between chunks. According to Google's API terms, paid-tier prompts and audio are not used to train models.";
+
+    const setPlanSelection = async (isFreeTier) => {
+      state.isFreeTier = Boolean(isFreeTier);
+      els.planFreeBtn.classList.toggle("active", state.isFreeTier);
+      els.planPaidBtn.classList.toggle("active", !state.isFreeTier);
+      if (state.isFreeTier) {
+        els.tierNoticeBox.className = "notice-banner notice-warning";
+        els.tierNoticeBox.textContent = FREE_TIER_PRIVACY_MSG;
+        els.chunkDelayInput.disabled = false;
+        els.chunkDelayInput.value = String(state.savedFreeTierDelay ?? 65);
+        els.cooldownPaidHint.classList.add("hidden");
+      } else {
+        if (!els.chunkDelayInput.disabled && Number(els.chunkDelayInput.value) > 0) {
+          state.savedFreeTierDelay = Number(els.chunkDelayInput.value);
+        }
+        els.tierNoticeBox.className = "notice-banner notice-neutral";
+        els.tierNoticeBox.textContent = PAID_TIER_NOTICE_MSG;
+        els.chunkDelayInput.disabled = true;
+        els.chunkDelayInput.value = "0";
+        els.cooldownPaidHint.classList.remove("hidden");
+      }
+
+      if (state.config?.chunking) {
+        state.config.chunking.is_free_tier = state.isFreeTier;
+      }
+      const res = await window.pywebview.api.set_api_plan(state.isFreeTier);
+      if (!res.ok) {
+        showToast(res.error || "Failed to save API plan.", true);
+        return;
+      }
+      if (res.preflight) {
+        renderPreflight(res.preflight);
+      }
+    };
+
+    els.planFreeBtn.addEventListener("click", () => setPlanSelection(true));
+    els.planPaidBtn.addEventListener("click", () => setPlanSelection(false));
+
     els.chunkingEnabledToggle.addEventListener("change", () => {
       els.chunkingFields.classList.toggle("hidden", !els.chunkingEnabledToggle.checked);
     });
 
-    els.resetPromptBtn.addEventListener("click", () => {
-      els.systemPromptTextarea.value = state.config?.default_system_prompt || "";
-      showToast("Prompt reset to default (click Save Settings to persist).");
+    els.resetChunkPromptBtn.addEventListener("click", () => {
+      els.chunkPromptTextarea.value = state.config?.default_chunk_prompt || "";
+      showToast("Chunk Diarization Prompt reset to default (click Save Settings to persist).");
+    });
+
+    els.resetSummaryPromptBtn.addEventListener("click", () => {
+      els.summaryPromptTextarea.value = state.config?.default_summary_prompt || "";
+      showToast("Final Summary Prompt reset to default (click Save Settings to persist).");
     });
 
     els.saveSettingsBtn.addEventListener("click", async () => {
+      const delayToSave = state.isFreeTier
+        ? els.chunkDelayInput.value
+        : String(state.savedFreeTierDelay ?? 65);
       const res = await window.pywebview.api.save_settings({
         api_key: els.apiKeyInput.value,
         selected_model: els.modelSelect.value,
         show_preview_models: els.showPreviewToggle.checked,
         output_language: els.settingsLanguageSelect.value,
-        system_prompt: els.systemPromptTextarea.value,
+        chunk_prompt: els.chunkPromptTextarea.value,
+        summary_prompt: els.summaryPromptTextarea.value,
         chunking: {
           enabled: els.chunkingEnabledToggle.checked,
+          is_free_tier: state.isFreeTier,
           chunk_duration_minutes: els.chunkMinutesInput.value,
           overlap_seconds: els.chunkOverlapInput.value,
-          request_delay_seconds: els.chunkDelayInput.value,
+          request_delay_seconds: delayToSave,
         },
       });
       if (!res.ok) {
@@ -1011,13 +1095,19 @@
       ["modelSelect", "model-select"],
       ["showPreviewToggle", "show-preview-toggle"],
       ["settingsLanguageSelect", "settings-language-select"],
+      ["planFreeBtn", "plan-free-btn"],
+      ["planPaidBtn", "plan-paid-btn"],
+      ["tierNoticeBox", "tier-notice-box"],
       ["chunkingEnabledToggle", "chunking-enabled-toggle"],
       ["chunkingFields", "chunking-fields"],
       ["chunkMinutesInput", "chunk-minutes-input"],
       ["chunkOverlapInput", "chunk-overlap-input"],
       ["chunkDelayInput", "chunk-delay-input"],
-      ["systemPromptTextarea", "system-prompt-textarea"],
-      ["resetPromptBtn", "reset-prompt-btn"],
+      ["cooldownPaidHint", "cooldown-paid-hint"],
+      ["chunkPromptTextarea", "chunk-prompt-textarea"],
+      ["resetChunkPromptBtn", "reset-chunk-prompt-btn"],
+      ["summaryPromptTextarea", "summary-prompt-textarea"],
+      ["resetSummaryPromptBtn", "reset-summary-prompt-btn"],
       ["toastHost", "toast-host"],
       ["errorModal", "error-modal"],
       ["modalTitle", "modal-title"],

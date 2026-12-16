@@ -1,16 +1,19 @@
-"""Unit tests for prompt formatting and party roster injection."""
+"""Unit tests for 2-phase prompt formatting and party roster injection."""
 
 from __future__ import annotations
 
 from src.core.config_manager import PartyMember
 from src.core.prompts import (
-    DEFAULT_SYSTEM_PROMPT,
+    DEFAULT_CHUNK_PROMPT,
+    DEFAULT_SUMMARY_PROMPT,
+    clean_chunk_transcript,
+    clean_summary_markdown,
     extract_transcript_tail,
     format_party_info,
     render_chunk_prompt,
-    render_synthesis_prompt,
-    render_system_prompt,
-    split_summary_and_transcript,
+    render_prompt_template,
+    render_summary_prompt,
+    strip_chunk_artifacts,
 )
 
 
@@ -28,24 +31,24 @@ def test_format_party_info_empty_returns_fallback() -> None:
     assert "No specific party roster provided" in formatted
 
 
-def test_render_system_prompt_replaces_placeholder_safely(
+def test_render_prompt_template_replaces_placeholders_safely(
     sample_members: list[PartyMember],
 ) -> None:
-    """render_system_prompt should replace {party_info} and inject output language."""
-    template = "Keep JSON example {\"hp\": 10}.\nRoster:\n{party_info}"
-    rendered = render_system_prompt(template, sample_members, output_language="Italian")
-    assert "{\"hp\": 10}" in rendered
+    """render_prompt_template should replace {party_info} and inject output language."""
+    template = 'Keep JSON example {"hp": 10}.\nRoster:\n{party_info}'
+    rendered = render_prompt_template(template, sample_members, output_language="Italian")
+    assert '{"hp": 10}' in rendered
     assert "- Denis: Resner" in rendered
     assert "{party_info}" not in rendered
     assert "Italian" in rendered
 
 
-def test_render_system_prompt_without_placeholder_appends_roster(
+def test_render_prompt_template_without_placeholder_appends_roster(
     sample_members: list[PartyMember],
 ) -> None:
     """Templates omitting {party_info} should still receive the formatted roster."""
-    rendered = render_system_prompt("Summarize this session.", sample_members)
-    assert rendered.startswith("Summarize this session.")
+    rendered = render_prompt_template("Transcribe this session.", sample_members)
+    assert rendered.startswith("Transcribe this session.")
     assert "Table Participants:" in rendered
     assert "- Gianluca: Dungeon Master (DM)" in rendered
 
@@ -53,47 +56,82 @@ def test_render_system_prompt_without_placeholder_appends_roster(
 def test_render_blank_template_falls_back_to_default(
     sample_members: list[PartyMember],
 ) -> None:
-    """Blank templates should fall back to DEFAULT_SYSTEM_PROMPT."""
-    rendered = render_system_prompt("   ", sample_members)
-    assert "Structured Session Summary" in rendered
-    assert "{party_info}" in DEFAULT_SYSTEM_PROMPT
+    """Blank templates should fall back to the provided default prompt."""
+    rendered = render_prompt_template(
+        "   ",
+        sample_members,
+        fallback_template=DEFAULT_CHUNK_PROMPT,
+    )
+    assert "diarized transcript" in rendered
+    assert "{party_info}" in DEFAULT_CHUNK_PROMPT
+    assert "{party_info}" in DEFAULT_SUMMARY_PROMPT
     assert "- Denis: Resner" in rendered
 
 
-def test_split_summary_extract_tail_and_chunk_prompts(
+def test_clean_helpers_extract_tail_and_2phase_prompts(
     sample_members: list[PartyMember],
 ) -> None:
-    """Chunk prompts should include conditional off-topic overlap rules and tail lines."""
-    raw = (
-        "## 1. Structured Session Summary\n- Entered the crypt.\n\n"
-        "## 2. Cleaned Diarized Transcript\n"
+    """Phase 1 chunk prompts and Phase 2 summary prompts should render cleanly."""
+    raw_chunk = (
+        "## 2. Cleaned Diarized Transcript\n\n"
         "**[Gianluca - DM]:** The iron door creaks open.\n"
         "**[Denis / Resner]:** I raise my shield.\n"
     )
-    summary, transcript = split_summary_and_transcript(raw)
-    assert "Entered the crypt." in summary
-    assert "**[Denis / Resner]:** I raise my shield." in transcript
+    cleaned_transcript = clean_chunk_transcript(raw_chunk)
+    assert not cleaned_transcript.startswith("## ")
+    assert "**[Denis / Resner]:** I raise my shield." in cleaned_transcript
 
-    tail = extract_transcript_tail(transcript, max_lines=2)
+    tail = extract_transcript_tail(cleaned_transcript, max_lines=2)
     assert "I raise my shield." in tail
 
-    prompt = render_chunk_prompt(
-        DEFAULT_SYSTEM_PROMPT,
+    chunk_prompt = render_chunk_prompt(
+        DEFAULT_CHUNK_PROMPT,
         sample_members,
         chunk_index=2,
         total_chunks=3,
         overlap_seconds=60,
         start_label="01:00:00",
         end_label="02:00:00",
-        rolling_summary=summary,
         previous_transcript_tail=tail,
     )
-    assert "Part 2 of 3" in prompt
-    assert "first ~60 seconds" in prompt
-    assert "off-topic table chatter" in prompt
-    assert "I raise my shield." in prompt
+    assert "Part 2 of 3" in chunk_prompt
+    assert "first ~60 seconds" in chunk_prompt
+    assert "off-topic table chatter" in chunk_prompt
+    assert "I raise my shield." in chunk_prompt
 
-    synth_prompt = render_synthesis_prompt(sample_members, [summary, "Second part summary."])
-    assert "Segment 1" in synth_prompt
-    assert "Segment 2" in synth_prompt
-    assert "Do NOT generate or invent a transcript" in synth_prompt
+    summary_prompt = render_summary_prompt(
+        DEFAULT_SUMMARY_PROMPT,
+        sample_members,
+        cleaned_transcript,
+        output_language="English",
+    )
+    assert "Structured Session Summary" in summary_prompt
+    assert "Full Diarized Session Transcript" in summary_prompt
+    assert "I raise my shield." in summary_prompt
+
+    cleaned_summary = clean_summary_markdown(
+        "## 1. Structured Session Summary\n- Entered crypt.\n\n"
+        "## 2. Cleaned Diarized Transcript\nExtra"
+    )
+    assert "Entered crypt." in cleaned_summary
+    assert "Cleaned Diarized Transcript" not in cleaned_summary
+
+
+def test_strip_chunk_artifacts_removes_boundary_markers_only() -> None:
+    """strip_chunk_artifacts should strip leading/trailing rules and part footers."""
+    noisy_chunk = (
+        "\n---\n"
+        "*Inizio seconda parte (01:00:00 - 02:00:00)*\n\n"
+        "**[Denis / Resner]:** We open the chest.\n"
+        "---\n"
+        "**[Gianluca - DM]:** Inside lies a ruby.\n\n"
+        "---\n"
+        "*Fine prima parte (00:00 - 01:00:00)*\n"
+        "*End of part 1*\n"
+    )
+    cleaned = strip_chunk_artifacts(noisy_chunk)
+    assert cleaned == (
+        "**[Denis / Resner]:** We open the chest.\n"
+        "---\n"
+        "**[Gianluca - DM]:** Inside lies a ruby."
+    )

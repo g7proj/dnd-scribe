@@ -100,12 +100,18 @@ flowchart TD
 - **Skip / Overwrite Logic:** In batch folder mode, `<source_stem>_notes.md` is checked before conversion or upload; users can override this via `overwrite_existing`.
 - **Guaranteed Cleanup:** Both temporary local MP3s/chunks and uploaded Gemini File objects are cleaned up inside `finally` blocks—even on cancellation or API failure.
 
-### Long Audio Chunking (Free Tier Mode)
-When `ChunkingConfig.enabled` is `True` and the normalized MP3 exceeds `chunk_duration_minutes` (default `60` min):
-1. **Silence-Aligned Splitting:** `AudioConverter.split_mp3_into_chunks()` runs `ffmpeg silencedetect` within `±90s` of each target boundary and slices via stream copy (`-c copy`), adding `overlap_seconds` (`60s` default) lead-in to parts `2..N`.
-2. **Conditional Continuity Hand-off:** `render_chunk_prompt()` passes a rolling summary plus the trailing lines of Part `N-1`, instructing Gemini to skip lines already transcribed while safely ignoring off-topic table chatter in the overlap window.
-3. **Cooldown Pacing, Retries & Checkpoints:** `TranscriptionPipeline` waits `request_delay_seconds` (`65s` default) between API calls, automatically retries transient per-minute `429` errors as well as temporary `503 UNAVAILABLE` / `5xx` server spikes (`10s`, `25s`, `45s` exponential backoff), and saves each completed `ChunkCheckpointEntry` under `platformdirs.user_cache_dir("dnd-scribe", appauthor=False)/checkpoints/` so daily RPD limits or interruptions resume cleanly.
-4. **Map-Reduce Synthesis:** After all chunks complete, `GeminiClient.generate_text()` merges per-chunk summaries into one unified `Structured Session Summary`, and the cleaned transcripts are stitched in chronological order before deleting the checkpoint.
+### 2-Phase Pipeline & Long Audio Chunking
+DnD Scribe processes every recording in two distinct phases:
+1. **Phase 1 — Audio Diarized Transcription (`chunk_prompt`):**
+   - When `ChunkingConfig.enabled` is `True` (default on all plans to prevent long-context compression and hallucinations) and the normalized MP3 exceeds `chunk_duration_minutes` (`60` min default), `AudioConverter.split_mp3_into_chunks()` runs `ffmpeg silencedetect` within `±90s` of each target boundary and slices via stream copy (`-c copy`), adding `overlap_seconds` (`60s` default) lead-in to parts `2..N`.
+   - `render_chunk_prompt()` passes the trailing dialogue lines of Part `N-1`, instructing Gemini to produce *only* the cleaned diarized transcript without duplicating lines or off-topic chatter.
+   - Completed chunks are checkpointed as `ChunkCheckpointEntry` under `platformdirs.user_cache_dir("dnd-scribe", appauthor=False)/checkpoints/` so daily RPD limits or interruptions resume cleanly.
+2. **Phase 2 — Global Summary Generation (`summary_prompt`):**
+   - After all Phase 1 transcripts are collected, sanitized via `strip_chunk_artifacts()` (removing residual part footers and `---` boundary separators), and joined continuously, `render_summary_prompt()` sends the full transcript in a single text-only `GeminiClient.generate_text()` call to produce one unified `## 1. Structured Session Summary`.
+   - `_assemble_session_markdown()` writes exactly one `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`, then deletes the checkpoint.
+3. **API Tier Pacing & Retries:**
+   - **Free Tier (`is_free_tier=True`):** `TranscriptionPipeline` waits `effective_request_delay_seconds` (`65s` default) between chunks, before Phase 2, and between batch files.
+   - **Paid Tier (`is_free_tier=False`):** `effective_request_delay_seconds` resolves to `0`, running chunks and batch files back-to-back while preserving automatic backoff retries for unexpected `429` or `503` errors.
 
 ---
 
@@ -137,8 +143,8 @@ Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` an
 | :--- | :--- | :--- |
 | `PartyMember` | `player_name: str`, `character_name: str`, `is_dm: bool` | Represents one participant at the table (`extra="ignore"` preserves compatibility with legacy configs). |
 | `CampaignPreset` | `name: str`, `members: list[PartyMember]` | Named party roster preset for quick campaign switching. |
-| `ChunkingConfig` | `enabled: bool`, `chunk_duration_minutes: int`, `overlap_seconds: int`, `request_delay_seconds: int`, `max_rate_limit_retries: int`, `silence_search_window_seconds: int` | Long-audio splitting and Free Tier rate-limit pacing parameters. |
-| `AppConfig` | `api_key: str`, `selected_model: str`, `show_preview_models: bool`, `output_language: str`, `theme: str`, `overwrite_existing: bool`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `working_roster: list[PartyMember]`, `last_input_dir: str \| None`, `enable_chunking: bool`, `chunk_duration_minutes: int`, `chunk_overlap_seconds: int`, `request_delay_seconds: int` | Persisted application settings, UI theme (`"dark"` or `"light"`), presets, and working roster. |
+| `ChunkingConfig` | `enabled: bool`, `is_free_tier: bool`, `chunk_duration_minutes: int`, `overlap_seconds: int`, `request_delay_seconds: int`, `max_rate_limit_retries: int`, `silence_search_window_seconds: int` | Long-audio splitting and API-tier pacing (`effective_request_delay_seconds` is `0` when `is_free_tier=False`). |
+| `AppConfig` | `api_key: str`, `selected_model: str`, `show_preview_models: bool`, `output_language: str`, `theme: str`, `overwrite_existing: bool`, `chunk_prompt: str`, `summary_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `working_roster: list[PartyMember]`, `last_input_dir: str \| None`, `enable_chunking: bool`, `is_free_tier: bool`, `chunk_duration_minutes: int`, `chunk_overlap_seconds: int`, `request_delay_seconds: int` | Persisted application settings, API tier (`is_free_tier`), 2-phase prompts, UI theme (`"dark"` or `"light"`), presets, and working roster. |
 
 ### Security & Secret Handling
 - `GEMINI_API_KEY` is never hardcoded or emitted in logs (`AppConfig.__repr__` / `__str__` use `mask_api_key()`, and `SecretRedactingFilter` scrubs active secrets from all Python `logging` records).

@@ -32,7 +32,7 @@ from src.core.pipeline import (
     TranscriptionPipeline,
 )
 from src.core.preflight import PreflightReport, inspect_input_target
-from src.core.prompts import DEFAULT_SYSTEM_PROMPT
+from src.core.prompts import DEFAULT_CHUNK_PROMPT, DEFAULT_SUMMARY_PROMPT
 
 logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
@@ -67,6 +67,7 @@ def _coerce_chunking(raw: dict[str, Any] | None, fallback: ChunkingConfig) -> Ch
         return fallback
     return ChunkingConfig(
         enabled=bool(raw.get("enabled", fallback.enabled)),
+        is_free_tier=bool(raw.get("is_free_tier", fallback.is_free_tier)),
         chunk_duration_minutes=_parse_bounded_int(
             raw.get("chunk_duration_minutes"),
             fallback.chunk_duration_minutes,
@@ -204,8 +205,10 @@ class DesktopBridge:
                 {"id": code, "label": label} for code, label in SUPPORTED_OUTPUT_LANGUAGES
             ],
             "overwrite_existing": self._config.overwrite_existing,
-            "system_prompt": self._config.system_prompt,
-            "default_system_prompt": DEFAULT_SYSTEM_PROMPT,
+            "chunk_prompt": self._config.chunk_prompt,
+            "default_chunk_prompt": DEFAULT_CHUNK_PROMPT,
+            "summary_prompt": self._config.summary_prompt,
+            "default_summary_prompt": DEFAULT_SUMMARY_PROMPT,
             "chunking": self._config.chunking_config.model_dump(mode="json"),
             "active_preset": self._config.active_preset,
             "presets": [p.model_dump(mode="json") for p in self._config.presets],
@@ -322,12 +325,19 @@ class DesktopBridge:
         return self._build_filtered_models_payload(include_preview=bool(show_preview))
 
     def save_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Persist API key, model, output language, chunking, and prompt settings."""
+        """Persist API key, model, output language, tier, chunking, and prompt settings."""
         cleaned_key = str(payload.get("api_key", "")).strip()
         cleaned_model = str(payload.get("selected_model", "")).strip()
         show_preview = bool(payload.get("show_preview_models", False))
         output_language = str(payload.get("output_language", "auto")).strip() or "auto"
-        system_prompt = str(payload.get("system_prompt", "") or "")
+        raw_chunk_prompt = str(payload.get("chunk_prompt", "") or "")
+        raw_summary_prompt = str(payload.get("summary_prompt", "") or "")
+        chunk_prompt = (
+            raw_chunk_prompt if raw_chunk_prompt.strip() else DEFAULT_CHUNK_PROMPT
+        )
+        summary_prompt = (
+            raw_summary_prompt if raw_summary_prompt.strip() else DEFAULT_SUMMARY_PROMPT
+        )
         chunking = _coerce_chunking(payload.get("chunking"), self._config.chunking_config)
         key_changed = cleaned_key != self._config.api_key
 
@@ -337,8 +347,10 @@ class DesktopBridge:
                 "selected_model": cleaned_model,
                 "show_preview_models": show_preview,
                 "output_language": output_language,
-                "system_prompt": system_prompt,
+                "chunk_prompt": chunk_prompt,
+                "summary_prompt": summary_prompt,
                 "enable_chunking": chunking.enabled,
+                "is_free_tier": chunking.is_free_tier,
                 "chunk_duration_minutes": chunking.chunk_duration_minutes,
                 "chunk_overlap_seconds": chunking.overlap_seconds,
                 "request_delay_seconds": chunking.request_delay_seconds,
@@ -391,6 +403,18 @@ class DesktopBridge:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
         return {"ok": True, "theme": normalized}
+
+    def set_api_plan(self, is_free_tier: bool) -> dict[str, Any]:
+        """Persist the selected API plan ('Free Tier' vs 'Paid Tier') immediately."""
+        flag = bool(is_free_tier)
+        updated = self._config.model_copy(update={"is_free_tier": flag})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        preflight = self.refresh_preflight() if self._selected_input_path else None
+        return {"ok": True, "is_free_tier": flag, "preflight": preflight}
 
     def set_overwrite_existing(self, overwrite: bool) -> dict[str, Any]:
         """Toggle batch overwrite behavior and immediately refresh the pre-flight queue."""
@@ -653,7 +677,8 @@ class DesktopBridge:
             summary = await pipeline.run(
                 target_path,
                 model=self._config.selected_model,
-                prompt_template=self._config.system_prompt,
+                chunk_prompt_template=self._config.chunk_prompt,
+                summary_prompt_template=self._config.summary_prompt,
                 party_members=members,
                 output_language=self._config.output_language,
                 skip_existing_in_batch=not self._config.overwrite_existing,

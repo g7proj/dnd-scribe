@@ -17,7 +17,7 @@ from src.core.config_manager import (
     redact_secret,
 )
 from src.core.exceptions import ConfigurationError
-from src.core.prompts import DEFAULT_SYSTEM_PROMPT
+from src.core.prompts import DEFAULT_CHUNK_PROMPT, DEFAULT_SUMMARY_PROMPT
 
 
 def test_mask_and_redact_helpers() -> None:
@@ -76,11 +76,13 @@ def test_load_defaults_and_env_fallback(
     assert config.output_language == "auto"
     assert config.theme == "dark"
     assert config.overwrite_existing is False
-    assert config.enable_chunking is False
+    assert config.enable_chunking is True
+    assert config.is_free_tier is True
     assert config.chunk_duration_minutes == 60
     assert config.chunk_overlap_seconds == 60
     assert config.request_delay_seconds == 65
-    assert config.system_prompt == DEFAULT_SYSTEM_PROMPT
+    assert config.chunk_prompt == DEFAULT_CHUNK_PROMPT
+    assert config.summary_prompt == DEFAULT_SUMMARY_PROMPT
     assert config.presets == []
 
 
@@ -101,6 +103,7 @@ def test_save_and_load_roundtrip(
         theme="light",
         overwrite_existing=True,
         enable_chunking=True,
+        is_free_tier=False,
         chunk_duration_minutes=45,
         chunk_overlap_seconds=60,
         request_delay_seconds=70,
@@ -121,6 +124,8 @@ def test_save_and_load_roundtrip(
     assert loaded.overwrite_existing is True
     assert AppConfig(theme="invalid-value").theme == "dark"
     assert loaded.chunking_config.enabled is True
+    assert loaded.chunking_config.is_free_tier is False
+    assert loaded.chunking_config.effective_request_delay_seconds == 0
     assert loaded.chunking_config.chunk_duration_minutes == 45
     assert loaded.chunking_config.overlap_seconds == 60
     assert loaded.chunking_config.request_delay_seconds == 70

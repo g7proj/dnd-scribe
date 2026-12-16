@@ -124,7 +124,7 @@ async def inspect_input_target(
             est_audio_tokens = int(round(duration * GEMINI_AUDIO_TOKENS_PER_SECOND))
             est_chunks = _estimate_chunks(duration, chunking)
             if not will_skip:
-                est_requests = 1 if est_chunks == 1 else est_chunks + 1
+                est_requests = est_chunks + 1
 
             if chunking is not None and chunking.enabled and est_chunks > 1:
                 per_chunk_secs = (
@@ -141,8 +141,10 @@ async def inspect_input_target(
                 exceeds_model = True
                 any_exceeds_model = True
 
+            is_free_tier = chunking.is_free_tier if chunking is not None else True
             if (
-                max_req_tokens > FREE_TIER_TPM_WARNING_THRESHOLD
+                is_free_tier
+                and max_req_tokens > FREE_TIER_TPM_WARNING_THRESHOLD
                 and not (chunking is not None and chunking.enabled)
             ):
                 exceeds_free_tpm = True

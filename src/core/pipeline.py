@@ -35,11 +35,14 @@ from src.core.exceptions import (
 )
 from src.core.gemini_client import GeminiClient
 from src.core.prompts import (
+    DEFAULT_CHUNK_PROMPT,
+    DEFAULT_SUMMARY_PROMPT,
+    clean_chunk_transcript,
+    clean_summary_markdown,
     extract_transcript_tail,
     render_chunk_prompt,
-    render_synthesis_prompt,
-    render_system_prompt,
-    split_summary_and_transcript,
+    render_summary_prompt,
+    strip_chunk_artifacts,
 )
 
 logger = logging.getLogger(__name__)
@@ -98,14 +101,12 @@ class BatchSummary(BaseModel):
 
 
 class ChunkCheckpointEntry(BaseModel):
-    """Persisted intermediate output for a completed audio chunk."""
+    """Persisted Phase 1 transcript output for a completed audio chunk."""
 
     index: int
     start_label: str
     end_label: str
-    summary: str
     transcript: str
-    raw_markdown: str
 
 
 class SessionCheckpoint(BaseModel):
@@ -204,20 +205,19 @@ def _compute_session_fingerprint(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
-def _assemble_chunked_markdown(
-    unified_summary: str,
-    entries: Sequence[ChunkCheckpointEntry],
+def _assemble_session_markdown(
+    summary_markdown: str,
+    transcript_blocks: Sequence[str],
 ) -> str:
-    summary_text = unified_summary.strip()
-    transcript_blocks: list[str] = []
-    for entry in entries:
-        body = entry.transcript.strip() or entry.raw_markdown.strip()
-        if body:
-            transcript_blocks.append(
-                f"### Part {entry.index} ({entry.start_label} - {entry.end_label})\n\n{body}"
-            )
+    """Assemble the final Markdown document with one summary and one continuous transcript."""
+    summary_text = summary_markdown.strip()
+    cleaned_blocks = [
+        cleaned
+        for block in transcript_blocks
+        if (cleaned := strip_chunk_artifacts(block))
+    ]
+    transcript_section = "\n\n".join(cleaned_blocks)
 
-    transcript_section = "\n\n".join(transcript_blocks)
     if summary_text and transcript_section:
         return (
             f"{summary_text}\n\n"
@@ -226,7 +226,9 @@ def _assemble_chunked_markdown(
         )
     if summary_text:
         return f"{summary_text}\n"
-    return f"{transcript_section}\n"
+    if transcript_section:
+        return f"## 2. Cleaned Diarized Transcript\n\n{transcript_section}\n"
+    return ""
 
 
 class TranscriptionPipeline:
@@ -530,26 +532,27 @@ class TranscriptionPipeline:
                 )
                 await asyncio.shield(self._gemini_client.delete_file(remote_file_name))
 
-    async def _process_chunked_mp3(
+    async def _transcribe_chunks_phase1(
         self,
         *,
         audio_path: Path,
         converted_mp3: Path,
-        tmp_dir: Path,
         chunks: Sequence[AudioChunk],
         model: str,
-        prompt_template: str,
+        chunk_prompt_template: str,
         party_members: Sequence[PartyMember],
         output_language: str,
         chunking: ChunkingConfig,
+        effective_delay: int,
+        retry_cooldown: int,
         file_index: int,
         total_files: int,
         base_progress: float,
         slice_span: float,
         on_progress: ProgressCallback | None,
         cancel_event: asyncio.Event | None,
-    ) -> str:
-        del tmp_dir  # Managed by outer TemporaryDirectory context
+    ) -> tuple[str, list[str], bool]:
+        """Run Phase 1 diarized transcription across all chunks with checkpointing."""
         fingerprint = await asyncio.to_thread(
             _compute_session_fingerprint,
             audio_path,
@@ -564,17 +567,16 @@ class TranscriptionPipeline:
             len(chunks),
         )
 
-        rolling_summaries: list[str] = []
         previous_tail = ""
-        made_api_call_in_run = False
-        work_span = slice_span * 0.65
-        per_chunk_span = work_span / (len(chunks) + 1)
+        made_api_call = False
+        work_span = slice_span * 0.58
+        per_chunk_span = work_span / max(len(chunks), 1)
 
         for chunk in chunks:
             self._ensure_not_cancelled(cancel_event)
             start_label = format_timestamp(chunk.content_start_seconds)
             end_label = format_timestamp(chunk.end_seconds)
-            chunk_base = base_progress + slice_span * 0.25 + (chunk.index - 1) * per_chunk_span
+            chunk_base = base_progress + slice_span * 0.22 + (chunk.index - 1) * per_chunk_span
 
             existing = checkpoint.entries.get(chunk.index)
             if existing is not None:
@@ -592,18 +594,16 @@ class TranscriptionPipeline:
                         progress=chunk_base + per_chunk_span,
                     ),
                 )
-                if existing.summary.strip():
-                    rolling_summaries.append(existing.summary.strip())
                 if existing.transcript.strip():
                     previous_tail = extract_transcript_tail(existing.transcript)
                 continue
 
-            if made_api_call_in_run and chunking.request_delay_seconds > 0:
+            if made_api_call and effective_delay > 0:
                 await self._wait_with_countdown(
-                    chunking.request_delay_seconds,
+                    effective_delay,
                     reason=(
                         f"Cooling down before Part {chunk.index}/{chunk.total_chunks} "
-                        "to respect TPM/RPM limits"
+                        "to respect Free Tier limits"
                     ),
                     audio_path=audio_path,
                     file_index=file_index,
@@ -614,7 +614,7 @@ class TranscriptionPipeline:
                 )
 
             chunk_prompt = render_chunk_prompt(
-                prompt_template,
+                chunk_prompt_template,
                 party_members,
                 chunk_index=chunk.index,
                 total_chunks=chunk.total_chunks,
@@ -622,11 +622,10 @@ class TranscriptionPipeline:
                 start_label=start_label,
                 end_label=end_label,
                 output_language=output_language,
-                rolling_summary="\n\n".join(rolling_summaries),
                 previous_transcript_tail=previous_tail,
             )
 
-            raw_markdown = await self._transcribe_audio_segment(
+            raw_transcript = await self._transcribe_audio_segment(
                 chunk.path,
                 source_path=audio_path,
                 model=model,
@@ -640,95 +639,39 @@ class TranscriptionPipeline:
                 progress_base=chunk_base,
                 progress_span=per_chunk_span,
                 max_rate_limit_retries=chunking.max_rate_limit_retries,
-                cooldown_seconds=chunking.request_delay_seconds,
+                cooldown_seconds=retry_cooldown,
                 on_progress=on_progress,
                 cancel_event=cancel_event,
             )
-            made_api_call_in_run = True
+            made_api_call = True
 
-            summary_part, transcript_part = split_summary_and_transcript(raw_markdown)
+            cleaned_transcript = clean_chunk_transcript(raw_transcript)
             entry = ChunkCheckpointEntry(
                 index=chunk.index,
                 start_label=start_label,
                 end_label=end_label,
-                summary=summary_part,
-                transcript=transcript_part,
-                raw_markdown=raw_markdown,
+                transcript=cleaned_transcript,
             )
             checkpoint.entries[chunk.index] = entry
             await asyncio.to_thread(self._save_checkpoint, checkpoint)
 
-            if summary_part.strip():
-                rolling_summaries.append(summary_part.strip())
-            if transcript_part.strip():
-                previous_tail = extract_transcript_tail(transcript_part)
-
-        synth_progress = base_progress + slice_span * 0.85
-        if made_api_call_in_run and chunking.request_delay_seconds > 0:
-            await self._wait_with_countdown(
-                chunking.request_delay_seconds,
-                reason="Cooling down before final summary synthesis",
-                audio_path=audio_path,
-                file_index=file_index,
-                total_files=total_files,
-                progress=synth_progress,
-                on_progress=on_progress,
-                cancel_event=cancel_event,
-            )
+            if cleaned_transcript:
+                previous_tail = extract_transcript_tail(cleaned_transcript)
 
         ordered_entries = [checkpoint.entries[i] for i in sorted(checkpoint.entries)]
-        chunk_summaries = [e.summary for e in ordered_entries if e.summary.strip()]
-
-        if len(chunk_summaries) > 1:
-            await self._emit(
-                on_progress,
-                ProgressEvent(
-                    stage=PipelineStage.SYNTHESIZING,
-                    message=(
-                        f"Merging {len(chunk_summaries)} segment summaries "
-                        f"for '{audio_path.name}'..."
-                    ),
-                    file_path=audio_path,
-                    file_index=file_index,
-                    total_files=total_files,
-                    progress=synth_progress,
-                ),
-            )
-            synthesis_prompt = render_synthesis_prompt(
-                party_members,
-                chunk_summaries,
-                output_language=output_language,
-            )
-            unified_summary = await self._call_with_retry(
-                lambda: self._gemini_client.generate_text(
-                    model=model,
-                    prompt=synthesis_prompt,
-                ),
-                max_retries=chunking.max_rate_limit_retries,
-                cooldown_seconds=chunking.request_delay_seconds,
-                audio_path=audio_path,
-                file_index=file_index,
-                total_files=total_files,
-                progress=synth_progress,
-                on_progress=on_progress,
-                cancel_event=cancel_event,
-            )
-        elif chunk_summaries:
-            unified_summary = chunk_summaries[0]
-        else:
-            unified_summary = ""
-
-        final_markdown = _assemble_chunked_markdown(unified_summary, ordered_entries)
-        await asyncio.to_thread(self._delete_checkpoint, fingerprint)
+        transcript_blocks = [
+            entry.transcript for entry in ordered_entries if entry.transcript.strip()
+        ]
         del converted_mp3
-        return final_markdown
+        return fingerprint, transcript_blocks, made_api_call
 
     async def process_file(
         self,
         audio_path: Path,
         *,
         model: str,
-        prompt_template: str,
+        chunk_prompt_template: str = DEFAULT_CHUNK_PROMPT,
+        summary_prompt_template: str = DEFAULT_SUMMARY_PROMPT,
         party_members: Sequence[PartyMember],
         output_language: str = "auto",
         skip_if_exists: bool = False,
@@ -738,15 +681,21 @@ class TranscriptionPipeline:
         on_progress: ProgressCallback | None = None,
         cancel_event: asyncio.Event | None = None,
     ) -> FileResult:
-        """Process a single audio file and write ``<stem>_notes.md`` beside it.
+        """Process a single audio file in 2 phases and write ``<stem>_notes.md``.
+
+        Phase 1 transcribes and diarizes the audio (either in one pass or across
+        silence-aligned chunks). Phase 2 generates a unified global summary from
+        the complete merged transcript.
 
         Args:
             audio_path: Source audio file path.
             model: Gemini model identifier to invoke.
-            prompt_template: System prompt template with optional ``{party_info}``.
+            chunk_prompt_template: Phase 1 diarized transcription prompt template.
+            summary_prompt_template: Phase 2 global summary prompt template.
             party_members: Active party roster for speaker diarization.
+            output_language: Desired Markdown output language or ``"auto"``.
             skip_if_exists: When ``True``, skip if ``*_notes.md`` already exists.
-            chunking: Optional long-audio splitting and rate-limit configuration.
+            chunking: Optional long-audio splitting and tier pacing configuration.
             file_index: 1-based position within the batch.
             total_files: Total number of files in the batch.
             on_progress: Optional sync or async callback for progress events.
@@ -775,6 +724,14 @@ class TranscriptionPipeline:
         base_progress = (file_index - 1) / max(total_files, 1)
         slice_span = 1.0 / max(total_files, 1)
 
+        effective_delay = (
+            chunking.effective_request_delay_seconds
+            if (chunking is not None and chunking.is_free_tier)
+            else 0
+        )
+        max_retries = chunking.max_rate_limit_retries if chunking else 2
+        retry_cooldown = chunking.request_delay_seconds if chunking is not None else 65
+
         with tempfile.TemporaryDirectory(prefix="dnd_scribe_") as tmp_dir_str:
             tmp_dir = Path(tmp_dir_str)
             self._ensure_not_cancelled(cancel_event)
@@ -786,7 +743,7 @@ class TranscriptionPipeline:
                     file_path=audio_path,
                     file_index=file_index,
                     total_files=total_files,
-                    progress=base_progress + slice_span * 0.12,
+                    progress=base_progress + slice_span * 0.10,
                 ),
             )
             converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
@@ -808,7 +765,7 @@ class TranscriptionPipeline:
                         file_path=audio_path,
                         file_index=file_index,
                         total_files=total_files,
-                        progress=base_progress + slice_span * 0.20,
+                        progress=base_progress + slice_span * 0.18,
                     ),
                 )
                 chunks_dir = tmp_dir / "chunks"
@@ -820,47 +777,121 @@ class TranscriptionPipeline:
                     search_window_seconds=float(chunking.silence_search_window_seconds),
                 )
 
+            fingerprint: str | None = None
+            made_api_call = False
             if len(chunks) > 1 and chunking is not None:
-                markdown_notes = await self._process_chunked_mp3(
-                    audio_path=audio_path,
-                    converted_mp3=converted_mp3,
-                    tmp_dir=tmp_dir,
-                    chunks=chunks,
-                    model=model,
-                    prompt_template=prompt_template,
-                    party_members=party_members,
-                    output_language=output_language,
-                    chunking=chunking,
-                    file_index=file_index,
-                    total_files=total_files,
-                    base_progress=base_progress,
-                    slice_span=slice_span,
-                    on_progress=on_progress,
-                    cancel_event=cancel_event,
+                if not chunking.is_free_tier:
+                    await self._emit(
+                        on_progress,
+                        ProgressEvent(
+                            stage=PipelineStage.SPLITTING,
+                            message=(
+                                "Paid Tier active: skipping inter-chunk cooldown "
+                                "(chunks run back-to-back)."
+                            ),
+                            file_path=audio_path,
+                            file_index=file_index,
+                            total_files=total_files,
+                            progress=base_progress + slice_span * 0.21,
+                        ),
+                    )
+                fingerprint, transcript_blocks, made_api_call = (
+                    await self._transcribe_chunks_phase1(
+                        audio_path=audio_path,
+                        converted_mp3=converted_mp3,
+                        chunks=chunks,
+                        model=model,
+                        chunk_prompt_template=chunk_prompt_template,
+                        party_members=party_members,
+                        output_language=output_language,
+                        chunking=chunking,
+                        effective_delay=effective_delay,
+                        retry_cooldown=retry_cooldown,
+                        file_index=file_index,
+                        total_files=total_files,
+                        base_progress=base_progress,
+                        slice_span=slice_span,
+                        on_progress=on_progress,
+                        cancel_event=cancel_event,
+                    )
                 )
             else:
-                rendered_prompt = render_system_prompt(
-                    prompt_template,
+                single_prompt = render_chunk_prompt(
+                    chunk_prompt_template,
                     party_members,
+                    chunk_index=1,
+                    total_chunks=1,
                     output_language=output_language,
                 )
-                markdown_notes = await self._transcribe_audio_segment(
+                raw_transcript = await self._transcribe_audio_segment(
                     converted_mp3,
                     source_path=audio_path,
                     model=model,
-                    prompt=rendered_prompt,
+                    prompt=single_prompt,
                     label=f"'{audio_path.name}'",
                     file_index=file_index,
                     total_files=total_files,
-                    progress_base=base_progress + slice_span * 0.20,
-                    progress_span=slice_span * 0.70,
-                    max_rate_limit_retries=(
-                        chunking.max_rate_limit_retries if chunking else 0
-                    ),
-                    cooldown_seconds=chunking.request_delay_seconds if chunking else 65,
+                    progress_base=base_progress + slice_span * 0.22,
+                    progress_span=slice_span * 0.58,
+                    max_rate_limit_retries=max_retries,
+                    cooldown_seconds=retry_cooldown,
                     on_progress=on_progress,
                     cancel_event=cancel_event,
                 )
+                made_api_call = True
+                cleaned = clean_chunk_transcript(raw_transcript)
+                transcript_blocks = [cleaned] if cleaned else []
+
+            # Phase 2: Generate unified global summary from merged transcript
+            synth_progress = base_progress + slice_span * 0.84
+            if made_api_call and effective_delay > 0:
+                await self._wait_with_countdown(
+                    effective_delay,
+                    reason="Cooling down before final summary generation",
+                    audio_path=audio_path,
+                    file_index=file_index,
+                    total_files=total_files,
+                    progress=synth_progress,
+                    on_progress=on_progress,
+                    cancel_event=cancel_event,
+                )
+
+            full_transcript = "\n\n".join(transcript_blocks)
+            await self._emit(
+                on_progress,
+                ProgressEvent(
+                    stage=PipelineStage.SYNTHESIZING,
+                    message=f"Generating global session summary for '{audio_path.name}'...",
+                    file_path=audio_path,
+                    file_index=file_index,
+                    total_files=total_files,
+                    progress=synth_progress,
+                ),
+            )
+            summary_prompt = render_summary_prompt(
+                summary_prompt_template,
+                party_members,
+                full_transcript,
+                output_language=output_language,
+            )
+            raw_summary = await self._call_with_retry(
+                lambda: self._gemini_client.generate_text(
+                    model=model,
+                    prompt=summary_prompt,
+                ),
+                max_retries=max_retries,
+                cooldown_seconds=retry_cooldown,
+                audio_path=audio_path,
+                file_index=file_index,
+                total_files=total_files,
+                progress=synth_progress,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
+            cleaned_summary = clean_summary_markdown(raw_summary)
+            markdown_notes = _assemble_session_markdown(cleaned_summary, transcript_blocks)
+            if fingerprint is not None:
+                await asyncio.to_thread(self._delete_checkpoint, fingerprint)
 
             self._ensure_not_cancelled(cancel_event)
             await self._emit(
@@ -898,7 +929,8 @@ class TranscriptionPipeline:
         target_path: Path,
         *,
         model: str,
-        prompt_template: str,
+        chunk_prompt_template: str = DEFAULT_CHUNK_PROMPT,
+        summary_prompt_template: str = DEFAULT_SUMMARY_PROMPT,
         party_members: Sequence[PartyMember],
         output_language: str = "auto",
         skip_existing_in_batch: bool = True,
@@ -911,10 +943,12 @@ class TranscriptionPipeline:
         Args:
             target_path: Single audio file path or directory path.
             model: Gemini model identifier to invoke.
-            prompt_template: System prompt template with optional ``{party_info}``.
+            chunk_prompt_template: Phase 1 diarized transcription prompt template.
+            summary_prompt_template: Phase 2 global summary prompt template.
             party_members: Active party roster for speaker diarization.
+            output_language: Desired Markdown output language or ``"auto"``.
             skip_existing_in_batch: Whether directory mode skips files with existing notes.
-            chunking: Optional long-audio chunking & rate-limit pacing config.
+            chunking: Optional long-audio chunking & tier pacing config.
             on_progress: Optional sync or async callback receiving ``ProgressEvent``.
             cancel_event: Optional event allowing graceful cancellation.
 
@@ -944,13 +978,37 @@ class TranscriptionPipeline:
 
         summary = BatchSummary()
         total_files = len(audio_files)
+        effective_delay = (
+            chunking.effective_request_delay_seconds
+            if (chunking is not None and chunking.is_free_tier)
+            else 0
+        )
+        made_api_call_in_batch = False
 
         for idx, audio_path in enumerate(audio_files, start=1):
+            skip_this = (
+                is_batch
+                and skip_existing_in_batch
+                and get_output_markdown_path(audio_path).exists()
+            )
+            if not skip_this and made_api_call_in_batch and effective_delay > 0:
+                await self._wait_with_countdown(
+                    effective_delay,
+                    reason=f"Cooling down before '{audio_path.name}' (Free Tier batch pacing)",
+                    audio_path=audio_path,
+                    file_index=idx,
+                    total_files=total_files,
+                    progress=(idx - 1) / max(total_files, 1),
+                    on_progress=on_progress,
+                    cancel_event=cancel_event,
+                )
+
             try:
                 result = await self.process_file(
                     audio_path,
                     model=model,
-                    prompt_template=prompt_template,
+                    chunk_prompt_template=chunk_prompt_template,
+                    summary_prompt_template=summary_prompt_template,
                     party_members=party_members,
                     output_language=output_language,
                     skip_if_exists=is_batch and skip_existing_in_batch,
@@ -965,6 +1023,7 @@ class TranscriptionPipeline:
                     summary.skipped += 1
                 else:
                     summary.processed += 1
+                    made_api_call_in_batch = True
             except PipelineCancelledError:
                 summary.cancelled = True
                 await self._emit(
