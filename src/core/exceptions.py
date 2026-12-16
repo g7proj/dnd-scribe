@@ -61,7 +61,32 @@ class RateLimitError(GeminiError):
 
 
 class GeminiServiceError(GeminiError):
-    """Raised on transient server errors, timeouts, or unexpected Gemini responses."""
+    """Raised on transient server errors, timeouts, or unexpected Gemini responses.
+
+    Attributes:
+        is_transient: Whether the error is temporary (such as HTTP 503/5xx) and retryable.
+        status_code: Optional HTTP status code reported by the Gemini SDK.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        user_message: str | None = None,
+        is_transient: bool = False,
+        status_code: int | None = None,
+    ) -> None:
+        """Initialize a Gemini service error.
+
+        Args:
+            message: Technical error description.
+            user_message: Optional user-facing message.
+            is_transient: Whether retrying with backoff is appropriate.
+            status_code: Optional HTTP status code.
+        """
+        super().__init__(message, user_message=user_message)
+        self.is_transient = is_transient
+        self.status_code = status_code
 
 
 class PipelineCancelledError(DnDScribeError):

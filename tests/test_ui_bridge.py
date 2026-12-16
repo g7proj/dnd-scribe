@@ -54,6 +54,11 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
     try:
         init_state = bridge.get_initial_state()
         assert init_state["input_mode"] == "file"
+        assert init_state["theme"] == "dark"
+
+        theme_res = bridge.set_theme("light")
+        assert theme_res == {"ok": True, "theme": "light"}
+        assert bridge.get_initial_state()["theme"] == "light"
 
         # Simulate a selected file via mock window dialog
         mock_window = MagicMock()

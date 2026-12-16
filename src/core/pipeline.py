@@ -29,6 +29,7 @@ from src.core.exceptions import (
     AudioConversionError,
     AuthenticationError,
     DnDScribeError,
+    GeminiServiceError,
     PipelineCancelledError,
     RateLimitError,
 )
@@ -43,6 +44,7 @@ from src.core.prompts import (
 
 logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
+DEFAULT_TRANSIENT_RETRY_DELAYS: tuple[float, ...] = (10.0, 25.0, 45.0)
 
 
 class PipelineStage(str, Enum):
@@ -235,6 +237,7 @@ class TranscriptionPipeline:
         gemini_client: GeminiClient,
         audio_converter: AudioConverter | None = None,
         checkpoint_dir: Path | None = None,
+        transient_retry_delays: Sequence[float] | None = None,
     ) -> None:
         """Initialize the transcription pipeline.
 
@@ -242,11 +245,17 @@ class TranscriptionPipeline:
             gemini_client: Configured Gemini API client wrapper.
             audio_converter: Optional converter instance (defaults to ``AudioConverter()``).
             checkpoint_dir: Optional directory for resumable chunk checkpoints.
+            transient_retry_delays: Backoff delays (seconds) for transient 5xx/503 retries.
         """
         self._gemini_client = gemini_client
         self._audio_converter = audio_converter or AudioConverter()
         self._checkpoint_dir = checkpoint_dir or (
             Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "checkpoints"
+        )
+        self._transient_retry_delays: tuple[float, ...] = (
+            tuple(transient_retry_delays)
+            if transient_retry_delays is not None
+            else DEFAULT_TRANSIENT_RETRY_DELAYS
         )
 
     async def _emit(
@@ -360,7 +369,7 @@ class TranscriptionPipeline:
                     pass
             remaining -= step
 
-    async def _call_with_rate_limit_retry(
+    async def _call_with_retry(
         self,
         operation: Callable[[], Awaitable[_T]],
         *,
@@ -373,19 +382,42 @@ class TranscriptionPipeline:
         on_progress: ProgressCallback | None,
         cancel_event: asyncio.Event | None,
     ) -> _T:
-        attempt = 0
+        rate_limit_attempt = 0
+        transient_attempt = 0
+        total_transient = len(self._transient_retry_delays)
+
         while True:
             try:
                 return await operation()
             except RateLimitError as exc:
-                if _is_daily_quota_error(exc) or attempt >= max_retries:
+                if _is_daily_quota_error(exc) or rate_limit_attempt >= max_retries:
                     raise
-                attempt += 1
+                rate_limit_attempt += 1
                 wait_secs = max(exc.retry_after_seconds or 0.0, float(cooldown_seconds), 1.0)
                 await self._wait_with_countdown(
                     wait_secs,
                     reason=(
-                        f"Rate limit reached; retrying (attempt {attempt}/{max_retries})"
+                        f"Rate limit reached; retrying "
+                        f"(attempt {rate_limit_attempt}/{max_retries})"
+                    ),
+                    audio_path=audio_path,
+                    file_index=file_index,
+                    total_files=total_files,
+                    progress=progress,
+                    on_progress=on_progress,
+                    cancel_event=cancel_event,
+                )
+            except GeminiServiceError as exc:
+                if not exc.is_transient or transient_attempt >= total_transient:
+                    raise
+                wait_secs = max(0.0, float(self._transient_retry_delays[transient_attempt]))
+                transient_attempt += 1
+                status_label = f"HTTP {exc.status_code}" if exc.status_code else "5xx"
+                await self._wait_with_countdown(
+                    wait_secs,
+                    reason=(
+                        f"Gemini server temporarily unavailable ({status_label}); "
+                        f"retrying (attempt {transient_attempt}/{total_transient})"
                     ),
                     audio_path=audio_path,
                     file_index=file_index,
@@ -426,7 +458,17 @@ class TranscriptionPipeline:
                     progress=progress_base + progress_span * 0.25,
                 ),
             )
-            uploaded_file = await self._gemini_client.upload_audio(segment_path)
+            uploaded_file = await self._call_with_retry(
+                lambda: self._gemini_client.upload_audio(segment_path),
+                max_retries=max_rate_limit_retries,
+                cooldown_seconds=cooldown_seconds,
+                audio_path=source_path,
+                file_index=file_index,
+                total_files=total_files,
+                progress=progress_base + progress_span * 0.25,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
             remote_file_name = uploaded_file.name
 
             self._ensure_not_cancelled(cancel_event)
@@ -458,7 +500,7 @@ class TranscriptionPipeline:
                     progress=progress_base + progress_span * 0.80,
                 ),
             )
-            return await self._call_with_rate_limit_retry(
+            return await self._call_with_retry(
                 lambda: self._gemini_client.generate_session_notes(
                     model=model,
                     uploaded_file=active_file,
@@ -657,7 +699,7 @@ class TranscriptionPipeline:
                 chunk_summaries,
                 output_language=output_language,
             )
-            unified_summary = await self._call_with_rate_limit_retry(
+            unified_summary = await self._call_with_retry(
                 lambda: self._gemini_client.generate_text(
                     model=model,
                     prompt=synthesis_prompt,

@@ -48,8 +48,8 @@ dnd-scribe/
 │       ├── app.py                 # pywebview window creation & lifecycle wiring
 │       ├── bridge.py              # Thread-safe Python <-> JS DesktopBridge
 │       └── web/
-│           ├── index.html         # Single-page Obsidian Studio UI markup
-│           ├── styles.css         # Offline dark-slate & warm-gold styling
+│           ├── index.html         # Single-page minimalist UI markup
+│           ├── styles.css         # Offline Light & Dark theme styling
 │           └── app.js             # Frontend state, pre-flight UI & Markdown preview
 ├── tests/
 │   ├── __init__.py
@@ -104,7 +104,7 @@ flowchart TD
 When `ChunkingConfig.enabled` is `True` and the normalized MP3 exceeds `chunk_duration_minutes` (default `60` min):
 1. **Silence-Aligned Splitting:** `AudioConverter.split_mp3_into_chunks()` runs `ffmpeg silencedetect` within `±90s` of each target boundary and slices via stream copy (`-c copy`), adding `overlap_seconds` (`60s` default) lead-in to parts `2..N`.
 2. **Conditional Continuity Hand-off:** `render_chunk_prompt()` passes a rolling summary plus the trailing lines of Part `N-1`, instructing Gemini to skip lines already transcribed while safely ignoring off-topic table chatter in the overlap window.
-3. **Cooldown Pacing, Retries & Checkpoints:** `TranscriptionPipeline` waits `request_delay_seconds` (`65s` default) between API calls, retries transient per-minute `429` errors, and saves each completed `ChunkCheckpointEntry` under `platformdirs.user_cache_dir("dnd-scribe", appauthor=False)/checkpoints/` so daily RPD limits or interruptions resume cleanly.
+3. **Cooldown Pacing, Retries & Checkpoints:** `TranscriptionPipeline` waits `request_delay_seconds` (`65s` default) between API calls, automatically retries transient per-minute `429` errors as well as temporary `503 UNAVAILABLE` / `5xx` server spikes (`10s`, `25s`, `45s` exponential backoff), and saves each completed `ChunkCheckpointEntry` under `platformdirs.user_cache_dir("dnd-scribe", appauthor=False)/checkpoints/` so daily RPD limits or interruptions resume cleanly.
 4. **Map-Reduce Synthesis:** After all chunks complete, `GeminiClient.generate_text()` merges per-chunk summaries into one unified `Structured Session Summary`, and the cleaned transcripts are stitched in chronological order before deleting the checkpoint.
 
 ---
@@ -120,7 +120,7 @@ When `ChunkingConfig.enabled` is `True` and the normalized MP3 exceeds `chunk_du
 - **Error Mapping:** Translates SDK and HTTP errors into typed domain exceptions (`src/core/exceptions.py`):
   - Quota / Rate-limit errors (`429` / `RESOURCE_EXHAUSTED`) -> `RateLimitError`
   - Authentication / invalid key errors (`401` / `403`) -> `AuthenticationError`
-  - Transient network or server errors (`5xx`) -> `GeminiServiceError`
+  - Transient network or server errors (`5xx` / `503 UNAVAILABLE`) -> `GeminiServiceError` (marked `is_transient=True` for automatic backoff retry)
 
 ---
 
@@ -138,7 +138,7 @@ Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` an
 | `PartyMember` | `player_name: str`, `character_name: str`, `is_dm: bool` | Represents one participant at the table (`extra="ignore"` preserves compatibility with legacy configs). |
 | `CampaignPreset` | `name: str`, `members: list[PartyMember]` | Named party roster preset for quick campaign switching. |
 | `ChunkingConfig` | `enabled: bool`, `chunk_duration_minutes: int`, `overlap_seconds: int`, `request_delay_seconds: int`, `max_rate_limit_retries: int`, `silence_search_window_seconds: int` | Long-audio splitting and Free Tier rate-limit pacing parameters. |
-| `AppConfig` | `api_key: str`, `selected_model: str`, `show_preview_models: bool`, `output_language: str`, `overwrite_existing: bool`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `working_roster: list[PartyMember]`, `last_input_dir: str \| None`, `enable_chunking: bool`, `chunk_duration_minutes: int`, `chunk_overlap_seconds: int`, `request_delay_seconds: int` | Persisted application settings, presets, and working roster. |
+| `AppConfig` | `api_key: str`, `selected_model: str`, `show_preview_models: bool`, `output_language: str`, `theme: str`, `overwrite_existing: bool`, `system_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `working_roster: list[PartyMember]`, `last_input_dir: str \| None`, `enable_chunking: bool`, `chunk_duration_minutes: int`, `chunk_overlap_seconds: int`, `request_delay_seconds: int` | Persisted application settings, UI theme (`"dark"` or `"light"`), presets, and working roster. |
 
 ### Security & Secret Handling
 - `GEMINI_API_KEY` is never hardcoded or emitted in logs (`AppConfig.__repr__` / `__str__` use `mask_api_key()`, and `SecretRedactingFilter` scrubs active secrets from all Python `logging` records).

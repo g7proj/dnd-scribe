@@ -74,6 +74,7 @@ def test_load_defaults_and_env_fallback(
     assert config.api_key == "env-secret-123456"
     assert config.show_preview_models is False
     assert config.output_language == "auto"
+    assert config.theme == "dark"
     assert config.overwrite_existing is False
     assert config.enable_chunking is False
     assert config.chunk_duration_minutes == 60
@@ -97,6 +98,7 @@ def test_save_and_load_roundtrip(
         selected_model="gemini-4-hydrogen",
         show_preview_models=True,
         output_language="Italian",
+        theme="light",
         overwrite_existing=True,
         enable_chunking=True,
         chunk_duration_minutes=45,
@@ -115,7 +117,9 @@ def test_save_and_load_roundtrip(
     assert loaded.selected_model == "gemini-4-hydrogen"
     assert loaded.show_preview_models is True
     assert loaded.output_language == "Italian"
+    assert loaded.theme == "light"
     assert loaded.overwrite_existing is True
+    assert AppConfig(theme="invalid-value").theme == "dark"
     assert loaded.chunking_config.enabled is True
     assert loaded.chunking_config.chunk_duration_minutes == 45
     assert loaded.chunking_config.overlap_seconds == 60

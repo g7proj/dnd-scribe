@@ -225,10 +225,18 @@
 
       const dmWrap = document.createElement("div");
       dmWrap.className = "roster-dm-cell";
+      const dmToggle = document.createElement("label");
+      dmToggle.className = "toggle-control";
+      dmToggle.title = "Dungeon Master";
       const dmCheck = document.createElement("input");
       dmCheck.type = "checkbox";
       dmCheck.checked = Boolean(member.is_dm);
-      dmWrap.appendChild(dmCheck);
+      const dmSlider = document.createElement("span");
+      dmSlider.className = "toggle-slider";
+      dmSlider.setAttribute("aria-hidden", "true");
+      dmToggle.appendChild(dmCheck);
+      dmToggle.appendChild(dmSlider);
+      dmWrap.appendChild(dmToggle);
 
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
@@ -623,9 +631,23 @@
     }
   }
 
+  function applyTheme(theme) {
+    const normalized = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", normalized);
+    if (els.themeLightBtn) {
+      els.themeLightBtn.classList.toggle("is-active", normalized === "light");
+      els.themeLightBtn.setAttribute("aria-pressed", String(normalized === "light"));
+    }
+    if (els.themeDarkBtn) {
+      els.themeDarkBtn.classList.toggle("is-active", normalized === "dark");
+      els.themeDarkBtn.setAttribute("aria-pressed", String(normalized === "dark"));
+    }
+  }
+
   function applyStateToUI(cfg) {
     state.config = cfg;
     state.members = cfg.members || [];
+    applyTheme(cfg.theme || "dark");
     populateLanguageSelects(cfg.supported_languages || [], cfg.output_language);
     els.apiKeyInput.value = cfg.api_key || "";
     els.showPreviewToggle.checked = Boolean(cfg.show_preview_models);
@@ -651,6 +673,20 @@
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
+
+    const handleThemeClick = async (theme) => {
+      applyTheme(theme);
+      if (state.config) {
+        state.config.theme = theme;
+      }
+      const res = await window.pywebview.api.set_theme(theme);
+      if (!res.ok) {
+        showToast(res.error || "Failed to save theme.", true);
+      }
+    };
+
+    els.themeLightBtn.addEventListener("click", () => handleThemeClick("light"));
+    els.themeDarkBtn.addEventListener("click", () => handleThemeClick("dark"));
 
     const handleModeClick = async (mode) => {
       if (state.config?.input_mode === mode) return;
@@ -743,8 +779,28 @@
       window.pywebview.api.cancel_transcription();
     });
 
+    els.copyLogsBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const lines = Array.from(els.logStream.querySelectorAll(".log-line"))
+        .map((node) => node.textContent || "")
+        .filter((line) => line.length > 0);
+      const text = lines.join("\n");
+      if (!text) {
+        showToast("Activity log is empty.");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("Activity log copied to clipboard.");
+      } catch {
+        showToast("Clipboard access unavailable.", true);
+      }
+    });
+
     els.clearLogsBtn.addEventListener("click", (e) => {
       e.preventDefault();
+      e.stopPropagation();
       els.logStream.innerHTML = "";
     });
 
@@ -929,7 +985,10 @@
       ["pipelineStepper", "pipeline-stepper"],
       ["progressFill", "progress-fill"],
       ["cooldownBanner", "cooldown-banner"],
+      ["themeLightBtn", "theme-light-btn"],
+      ["themeDarkBtn", "theme-dark-btn"],
       ["logStream", "log-stream"],
+      ["copyLogsBtn", "copy-logs-btn"],
       ["clearLogsBtn", "clear-logs-btn"],
       ["notesPreviewCard", "notes-preview-card"],
       ["previewFilePath", "preview-file-path"],

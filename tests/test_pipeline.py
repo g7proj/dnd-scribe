@@ -419,3 +419,60 @@ async def test_pipeline_retries_transient_rate_limit(
     assert "Recovered Notes" in get_output_markdown_path(sample_audio_file).read_text(
         encoding="utf-8"
     )
+
+
+async def test_pipeline_retries_transient_503_unavailable(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Transient 503 UNAVAILABLE errors should back off, retry, and reuse active upload."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+
+    class UnavailableError(Exception):
+        code = 503
+        status = "UNAVAILABLE"
+
+    mock_genai_client.models.generate_content.side_effect = [
+        UnavailableError("Model experiencing high demand"),
+        UnavailableError("Still busy"),
+        SimpleNamespace(text="# Notes After Spike\n\nSuccess after 503 backoff."),
+    ]
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(
+        gemini_client=gemini,
+        audio_converter=converter,
+        checkpoint_dir=tmp_path / "ckpts_503",
+        transient_retry_delays=(0.01, 0.01, 0.01),
+    )
+
+    events: list[ProgressEvent] = []
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        prompt_template="{party_info}",
+        party_members=sample_members,
+        on_progress=events.append,
+    )
+
+    assert summary.processed == 1
+    assert mock_genai_client.files.upload.call_count == 1
+    assert mock_genai_client.files.delete.call_count == 1
+    assert any(
+        e.stage == PipelineStage.WAITING and "503" in e.message for e in events
+    )
+    assert "Success after 503 backoff." in get_output_markdown_path(
+        sample_audio_file
+    ).read_text(encoding="utf-8")

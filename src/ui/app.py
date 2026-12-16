@@ -26,6 +26,7 @@ def run_desktop_app() -> None:
         height=840,
         min_size=(960, 700),
         background_color="#0B0F19",
+        text_select=True,
     )
     if window is None:
         bridge.shutdown()

@@ -264,10 +264,48 @@ class GeminiClient:
                 ),
             )
 
+        status_code = code if isinstance(code, int) else None
+        is_overloaded = (
+            status_code == 503
+            or "UNAVAILABLE" in status
+            or "UNAVAILABLE" in upper_msg
+            or "HIGH DEMAND" in upper_msg
+            or "OVERLOADED" in upper_msg
+        )
+        is_transient_5xx = (
+            is_overloaded
+            or (status_code is not None and status_code in (500, 502, 504))
+            or any(marker in status for marker in ("INTERNAL", "DEADLINE_EXCEEDED"))
+            or any(marker in upper_msg for marker in ("INTERNAL", "DEADLINE_EXCEEDED"))
+        )
+        if is_overloaded:
+            return GeminiServiceError(
+                f"{context} (HTTP {status_code or 503}): {raw_msg}",
+                user_message=(
+                    "Gemini model is temporarily overloaded (503 UNAVAILABLE). "
+                    "High-demand spikes are usually brief — retry shortly or try "
+                    "another Gemini 4 model."
+                ),
+                is_transient=True,
+                status_code=status_code or 503,
+            )
+
+        if is_transient_5xx:
+            return GeminiServiceError(
+                f"{context} (HTTP {status_code or '5xx'}): {raw_msg}",
+                user_message=(
+                    f"Gemini API returned a temporary server error "
+                    f"(HTTP {status_code or '5xx'}). Please retry in a moment."
+                ),
+                is_transient=True,
+                status_code=status_code,
+            )
+
         if isinstance(exc, genai_errors.APIError):
             return GeminiServiceError(
                 f"{context} (HTTP {code}): {raw_msg}",
                 user_message=f"{context} failed due to a Gemini API error: {raw_msg}",
+                status_code=status_code,
             )
 
         return GeminiServiceError(

@@ -179,6 +179,7 @@ class AppConfig(BaseModel):
     selected_model: str = ""
     show_preview_models: bool = False
     output_language: str = "auto"
+    theme: str = "dark"
     overwrite_existing: bool = False
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     active_preset: str | None = None
@@ -204,6 +205,11 @@ class AppConfig(BaseModel):
     @classmethod
     def _strip_key_and_model(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("theme")
+    @classmethod
+    def _normalize_theme(cls, value: str) -> str:
+        return "light" if value.strip().lower() == "light" else "dark"
 
     @field_validator("system_prompt")
     @classmethod

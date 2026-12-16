@@ -14,7 +14,7 @@
 
 ## Overview
 
-**DnD Scribe** is an open-source, cross-platform desktop application (Windows and macOS) built with **Python** and **pywebview** (native WebView2/WebKit window with an offline Obsidian-inspired UI). It takes long tabletop RPG audio recordings, optimizes them locally into lightweight mono MP3 files using a bundled `ffmpeg` binary, uploads them to the Google Gemini Files API, and generates clean, diarized, NotebookLM-ready Markdown (`*_notes.md`) summaries tailored to your party roster.
+**DnD Scribe** is an open-source, cross-platform desktop application (Windows and macOS) built with **Python** and **pywebview** (native WebView2/WebKit window with an offline minimalist UI supporting Light and Dark themes). It takes long tabletop RPG audio recordings, optimizes them locally into lightweight mono MP3 files using a bundled `ffmpeg` binary, uploads them to the Google Gemini Files API, and generates clean, diarized, NotebookLM-ready Markdown (`*_notes.md`) summaries tailored to your party roster.
 
 ---
 
@@ -28,7 +28,7 @@
 - **Zero-Dependency Embedded Audio Conversion:** Uses `imageio-ffmpeg` (bundled `ffmpeg`) to convert any supported audio into mono 64 kbps MP3 inside a temporary directory before upload—no system `ffmpeg` installation required.
 - **Simplified Party Roster & Campaign Presets:** Manage your table's players, characters, and Dungeon Master flag with auto-saved working edits and named campaign presets.
 - **Free Tier Chunking & Advanced Prompt Editor:** Enable **Free Tier Chunked Mode** (default **60 min** silence-aligned chunks, **60s** overlap, **65s** cooldown pacing, Map-Reduce synthesis, and automatic checkpoint resume) and customize the system prompt with `{party_info}` and `{output_language}` placeholders.
-- **Live Stepper & Built-in Markdown Preview:** Watch the 5-step pipeline stepper and logs in real time, then preview generated `*_notes.md` files in-app with one-click **Copy Markdown**, **Open File**, and **Open Folder** actions.
+- **Live Stepper, Copyable Activity Log & Light/Dark Themes:** Watch the 5-step pipeline stepper and selectable, one-click copyable **Activity Log** in real time, switch between **Light** and **Dark** themes from the sidebar, and preview generated `*_notes.md` files in-app with **Copy Markdown**, **Open File**, and **Open Folder** actions.
 
 ---
 

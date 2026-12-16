@@ -199,6 +199,7 @@ class DesktopBridge:
             ),
             "show_preview_models": self._config.show_preview_models,
             "output_language": self._config.output_language,
+            "theme": self._config.theme,
             "supported_languages": [
                 {"id": code, "label": label} for code, label in SUPPORTED_OUTPUT_LANGUAGES
             ],
@@ -379,6 +380,17 @@ class DesktopBridge:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
         return {"ok": True, "output_language": cleaned}
+
+    def set_theme(self, theme: str) -> dict[str, Any]:
+        """Persist the selected UI theme ('light' or 'dark')."""
+        normalized = "light" if theme.strip().lower() == "light" else "dark"
+        updated = self._config.model_copy(update={"theme": normalized})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {"ok": True, "theme": normalized}
 
     def set_overwrite_existing(self, overwrite: bool) -> dict[str, Any]:
         """Toggle batch overwrite behavior and immediately refresh the pre-flight queue."""

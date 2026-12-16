@@ -283,6 +283,23 @@ async def test_error_mapping_and_secret_redaction(mock_genai_client: MagicMock) 
         await client.list_generate_content_models()
     assert secret not in str(auth_exc.value)
 
+    mock_genai_client.models.generate_content.side_effect = FakeHttpError(
+        503,
+        "UNAVAILABLE",
+        "This model is currently experiencing high demand.",
+    )
+    with pytest.raises(GeminiServiceError) as srv_exc:
+        await client.generate_session_notes(
+            "gemini-4-hydrogen",
+            UploadedFileInfo(name="files/1", state="ACTIVE"),
+            "Prompt",
+        )
+    assert srv_exc.value.is_transient is True
+    assert srv_exc.value.status_code == 503
+    assert "503 UNAVAILABLE" in srv_exc.value.user_message
+    assert "{'error'" not in srv_exc.value.user_message
+
+    mock_genai_client.models.generate_content.side_effect = None
     mock_genai_client.models.generate_content.return_value = SimpleNamespace(text="   ")
     with pytest.raises(GeminiServiceError, match="empty response"):
         await client.generate_session_notes(

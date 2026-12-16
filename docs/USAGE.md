@@ -41,7 +41,7 @@
 
 Open **Party Roster** in the left navigation sidebar:
 
-1. Click **+ Add Participant** to add rows for each person at the table:
+1. Click **+ Add Participant** at the bottom of the participant list to add rows for each person at the table:
    - **Player Name:** The real-world speaker's name (e.g., `Gianluca`, `Denis`).
    - **Character Name:** Their in-game PC name (e.g., `Resner`, `Speranza`). When **DM** is checked, this field automatically switches to `Dungeon Master`.
    - **DM:** Check this box for the Game Master / Dungeon Master.
@@ -68,7 +68,7 @@ As soon as you pick a file or folder, the **Pre-Flight Queue & Token Estimate** 
 - Enable **Overwrite existing `*_notes.md` files in batch folder** if you want to regenerate notes (for example, after switching models or Output Language).
 
 ### Real-Time Execution
-Click **Start Transcription** to run the non-blocking pipeline. Track progress across the 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), cooldown countdown banner (when chunking), and collapsible **Activity Log**. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
+Click **Start Transcription** to run the non-blocking pipeline. Track progress across the 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), cooldown countdown banner (when chunking), and collapsible **Activity Log** (where log lines can be selected directly with the mouse or copied with **Copy**). You can also switch between **Light** and **Dark** appearance themes from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
 
 ---
 
@@ -118,5 +118,6 @@ Once transcription finishes, the **Generated Session Notes** card displays your 
 | :--- | :--- | :--- |
 | **Authentication Error** | Invalid, expired, or empty `GEMINI_API_KEY`. | Re-enter a valid key from Google AI Studio in **Settings** and click **Save Settings**. |
 | **Quota / Rate Limit (`429`)** | Gemini API rate limit or daily quota exceeded. | Enable **Split long audio into chunks (Free Tier mode)** in Settings (`60 min` / `60s` overlap / `65s` cooldown). If a daily RPD quota is hit mid-session, re-run the same file later to resume from the saved checkpoint. |
+| **Model Overloaded (`503 UNAVAILABLE`)** | Temporary high-demand spike on the selected Gemini model. | DnD Scribe automatically retries transient `503` / `5xx` errors with backoff (`10s`, `25s`, `45s`). If all retries fail during peak demand, wait a minute or switch to another Gemini 4+ model in **Settings**. |
 | **Audio Conversion Failed** | Corrupted audio file or unsupported codec inside container. | Verify the source file plays locally; re-export as `.wav` or `.mp3` and retry. |
 | **Batch Skipped All Files** | Every audio file already has a corresponding `*_notes.md`. | Enable **Overwrite existing `*_notes.md` files** in Batch mode or move existing notes files. |

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -53,6 +53,22 @@
           <span>Settings</span>
         </button>
       </nav>
+
+      <div class="theme-switcher" role="group" aria-label="Appearance theme">
+        <button class="theme-btn" id="theme-light-btn" type="button" data-theme-value="light" title="Light theme">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+          <span>Light</span>
+        </button>
+        <button class="theme-btn is-active" id="theme-dark-btn" type="button" data-theme-value="dark" title="Dark theme">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <span>Dark</span>
+        </button>
+      </div>
 
       <div class="sidebar-footer">
         <div class="status-row">
@@ -121,7 +137,10 @@
 
           <div class="batch-options hidden" id="batch-options-row">
             <label class="switch-label">
-              <input type="checkbox" id="overwrite-existing-toggle" />
+              <span class="toggle-control">
+                <input type="checkbox" id="overwrite-existing-toggle" />
+                <span class="toggle-slider" aria-hidden="true"></span>
+              </span>
               <span>Overwrite existing <code>*_notes.md</code> files in batch folder</span>
             </label>
           </div>
@@ -184,7 +203,10 @@
           <details class="log-details" id="log-details" open>
             <summary>
               <span>Activity Log</span>
-              <button class="btn-link" id="clear-logs-btn" type="button">Clear</button>
+              <div class="log-actions">
+                <button class="btn-link" id="copy-logs-btn" type="button">Copy</button>
+                <button class="btn-link" id="clear-logs-btn" type="button">Clear</button>
+              </div>
             </summary>
             <div class="log-stream" id="log-stream"></div>
           </details>
@@ -215,7 +237,6 @@
             <h1>Party Roster</h1>
             <p class="subtitle">Configure players, characters, and the Dungeon Master for accurate speaker diarization</p>
           </div>
-          <button class="btn btn-primary" id="add-member-btn" type="button">+ Add Participant</button>
         </header>
 
         <div class="card">
@@ -241,6 +262,7 @@
             <span></span>
           </div>
           <div class="roster-rows" id="roster-rows"></div>
+          <button class="btn-add-dashed" id="add-member-btn" type="button">+ Add Participant</button>
           <p class="card-hint">Changes to the active roster are saved automatically and applied to the next transcription.</p>
         </div>
       </section>
@@ -279,7 +301,10 @@
             </label>
 
             <label class="switch-label">
-              <input type="checkbox" id="show-preview-toggle" />
+              <span class="toggle-control">
+                <input type="checkbox" id="show-preview-toggle" />
+                <span class="toggle-slider" aria-hidden="true"></span>
+              </span>
               <span>Show preview &amp; dated models</span>
             </label>
 
@@ -294,7 +319,10 @@
             <p class="card-hint">Recommended if you hit Free Tier limits (e.g. 5 RPM, 250K TPM, 20 RPD). Splits long recordings on natural pauses with overlap and automatic resume checkpoints.</p>
 
             <label class="switch-label">
-              <input type="checkbox" id="chunking-enabled-toggle" />
+              <span class="toggle-control">
+                <input type="checkbox" id="chunking-enabled-toggle" />
+                <span class="toggle-slider" aria-hidden="true"></span>
+              </span>
               <span>Split long audio into chunks (Free Tier mode)</span>
             </label>
 
