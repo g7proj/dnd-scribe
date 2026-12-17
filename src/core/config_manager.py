@@ -154,6 +154,7 @@ class CampaignPreset(BaseModel):
 
     name: str
     members: list[PartyMember] = Field(default_factory=list)
+    glossary: str = ""
 
     @field_validator("name")
     @classmethod
@@ -162,6 +163,11 @@ class CampaignPreset(BaseModel):
         if not stripped:
             raise ValueError("Campaign preset name cannot be empty.")
         return stripped
+
+    @field_validator("glossary")
+    @classmethod
+    def _strip_glossary(cls, value: str) -> str:
+        return value.strip()
 
 
 class ChunkingConfig(BaseModel):
@@ -195,6 +201,7 @@ class AppConfig(BaseModel):
     active_preset: str | None = None
     presets: list[CampaignPreset] = Field(default_factory=list)
     working_roster: list[PartyMember] = Field(default_factory=list)
+    working_glossary: str = ""
     last_input_dir: str | None = None
     enable_chunking: bool = True
     is_free_tier: bool = True
@@ -216,7 +223,7 @@ class AppConfig(BaseModel):
             request_delay_seconds=self.request_delay_seconds,
         )
 
-    @field_validator("api_key", "selected_model", "output_language")
+    @field_validator("api_key", "selected_model", "output_language", "working_glossary")
     @classmethod
     def _strip_key_and_model(cls, value: str) -> str:
         return value.strip()
@@ -416,3 +423,13 @@ class ConfigManager:
                 if preset.name.casefold() == target_key:
                     return list(preset.members)
         return list(config.working_roster)
+
+    @staticmethod
+    def get_active_glossary(config: AppConfig) -> str:
+        """Return the canonical glossary from the active preset or working glossary."""
+        if config.active_preset:
+            target_key = config.active_preset.casefold()
+            for preset in config.presets:
+                if preset.name.casefold() == target_key:
+                    return preset.glossary
+        return config.working_glossary

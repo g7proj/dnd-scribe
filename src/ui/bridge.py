@@ -194,6 +194,7 @@ class DesktopBridge:
 
     def _serialize_config_state(self) -> dict[str, Any]:
         active_members = self._config_manager.get_active_members(self._config)
+        active_glossary = self._config_manager.get_active_glossary(self._config)
         selected_info = self._get_selected_model_info()
         return {
             "api_key": self._config.api_key,
@@ -219,6 +220,7 @@ class DesktopBridge:
             "active_preset": self._config.active_preset,
             "presets": [p.model_dump(mode="json") for p in self._config.presets],
             "members": [m.model_dump(mode="json") for m in active_members],
+            "glossary": active_glossary,
             "input_mode": self._input_mode,
             "selected_input_path": (
                 str(self._selected_input_path) if self._selected_input_path else ""
@@ -460,17 +462,24 @@ class DesktopBridge:
             self.refresh_preflight()
         return {"ok": True, "state": self._serialize_config_state()}
 
+    @staticmethod
+    def _update_active_preset(config: AppConfig, **fields: Any) -> AppConfig:
+        if not config.active_preset:
+            return config
+        for idx, preset in enumerate(config.presets):
+            if preset.name.casefold() == config.active_preset.casefold():
+                presets_copy = list(config.presets)
+                presets_copy[idx] = preset.model_copy(update=fields)
+                return config.model_copy(update={"presets": presets_copy})
+        return config
+
     def set_working_roster(self, raw_members: list[dict[str, Any]]) -> dict[str, Any]:
         """Persist working party roster changes locally."""
         members = _coerce_members(raw_members)
-        updated = self._config.model_copy(update={"working_roster": members})
-        if updated.active_preset:
-            for idx, preset in enumerate(updated.presets):
-                if preset.name.casefold() == updated.active_preset.casefold():
-                    presets_copy = list(updated.presets)
-                    presets_copy[idx] = preset.model_copy(update={"members": members})
-                    updated = updated.model_copy(update={"presets": presets_copy})
-                    break
+        updated = self._update_active_preset(
+            self._config.model_copy(update={"working_roster": members}),
+            members=members,
+        )
         try:
             self._config_manager.save(updated)
         except DnDScribeError as exc:
@@ -478,8 +487,22 @@ class DesktopBridge:
         self._config = updated
         return {"ok": True, "members": [m.model_dump(mode="json") for m in members]}
 
+    def set_working_glossary(self, glossary: str) -> dict[str, Any]:
+        """Persist canonical campaign glossary changes locally."""
+        cleaned = glossary.strip()
+        updated = self._update_active_preset(
+            self._config.model_copy(update={"working_glossary": cleaned}),
+            glossary=cleaned,
+        )
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {"ok": True, "glossary": cleaned}
+
     def select_preset(self, preset_name: str) -> dict[str, Any]:
-        """Switch the active campaign preset and return its roster."""
+        """Switch the active campaign preset and return its roster and glossary."""
         target = preset_name.strip() or None
         updated = self._config.model_copy(update={"active_preset": target})
         try:
@@ -488,22 +511,32 @@ class DesktopBridge:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
         members = self._config_manager.get_active_members(updated)
+        glossary = self._config_manager.get_active_glossary(updated)
         return {
             "ok": True,
             "active_preset": updated.active_preset,
             "members": [m.model_dump(mode="json") for m in members],
+            "glossary": glossary,
         }
 
-    def save_preset(self, preset_name: str, raw_members: list[dict[str, Any]]) -> dict[str, Any]:
+    def save_preset(
+        self,
+        preset_name: str,
+        raw_members: list[dict[str, Any]],
+        glossary: str = "",
+    ) -> dict[str, Any]:
         """Create or update a named campaign preset."""
         cleaned = preset_name.strip()
         if not cleaned:
             return {"ok": False, "error": "Enter a campaign preset name before saving."}
 
         members = _coerce_members(raw_members)
-        preset = CampaignPreset(name=cleaned, members=members)
+        cleaned_glossary = glossary.strip()
+        preset = CampaignPreset(name=cleaned, members=members, glossary=cleaned_glossary)
         updated = self._config_manager.upsert_preset(self._config, preset)
-        updated = updated.model_copy(update={"working_roster": members})
+        updated = updated.model_copy(
+            update={"working_roster": members, "working_glossary": cleaned_glossary}
+        )
         try:
             self._config_manager.save(updated)
         except DnDScribeError as exc:
@@ -514,6 +547,7 @@ class DesktopBridge:
             "active_preset": updated.active_preset,
             "presets": [p.model_dump(mode="json") for p in updated.presets],
             "members": [m.model_dump(mode="json") for m in members],
+            "glossary": cleaned_glossary,
         }
 
     def delete_preset(self, preset_name: str) -> dict[str, Any]:
@@ -529,11 +563,13 @@ class DesktopBridge:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
         members = self._config_manager.get_active_members(updated)
+        glossary = self._config_manager.get_active_glossary(updated)
         return {
             "ok": True,
             "active_preset": updated.active_preset,
             "presets": [p.model_dump(mode="json") for p in updated.presets],
             "members": [m.model_dump(mode="json") for m in members],
+            "glossary": glossary,
         }
 
     def set_input_mode(self, mode: str) -> dict[str, Any]:
@@ -691,12 +727,14 @@ class DesktopBridge:
                 gemini_client=client,
                 audio_converter=self._audio_converter,
             )
+            glossary = self._config_manager.get_active_glossary(self._config)
             summary = await pipeline.run(
                 target_path,
                 model=self._config.selected_model,
                 chunk_prompt_template=self._config.chunk_prompt,
                 summary_prompt_template=self._config.summary_prompt,
                 party_members=members,
+                campaign_glossary=glossary,
                 output_language=self._config.output_language,
                 skip_existing_in_batch=not self._config.overwrite_existing,
                 chunking=self._config.chunking_config,

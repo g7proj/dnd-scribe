@@ -175,17 +175,28 @@ def test_preset_upsert_delete_and_active_members(
 ) -> None:
     """Preset helpers should upsert case-insensitively and update active_preset cleanly."""
     cfg = AppConfig()
-    preset1 = CampaignPreset(name="Waterdeep", members=sample_members[:2])
+    preset1 = CampaignPreset(
+        name="Waterdeep",
+        members=sample_members[:2],
+        glossary="Osgel, Tirin, Waterdeep",
+    )
     cfg = ConfigManager.upsert_preset(cfg, preset1)
     assert cfg.active_preset == "Waterdeep"
     assert len(ConfigManager.get_active_members(cfg)) == 2
+    assert ConfigManager.get_active_glossary(cfg) == "Osgel, Tirin, Waterdeep"
 
-    updated = CampaignPreset(name="waterdeep", members=sample_members)
+    updated = CampaignPreset(
+        name="waterdeep",
+        members=sample_members,
+        glossary="Osgel, Tirin, Lathander",
+    )
     cfg = ConfigManager.upsert_preset(cfg, updated)
     assert len(cfg.presets) == 1
     assert len(ConfigManager.get_active_members(cfg)) == 3
+    assert ConfigManager.get_active_glossary(cfg) == "Osgel, Tirin, Lathander"
 
     cfg = ConfigManager.delete_preset(cfg, "WATERDEEP")
     assert cfg.presets == []
     assert cfg.active_preset is None
+    assert ConfigManager.get_active_glossary(cfg) == ""
     assert ConfigManager.get_active_members(cfg) == []

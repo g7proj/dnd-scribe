@@ -716,6 +716,7 @@
     els.phase2ThinkingSelect.value = cfg.phase2_thinking_mode || "default";
     els.chunkPromptTextarea.value = cfg.chunk_prompt || "";
     els.summaryPromptTextarea.value = cfg.summary_prompt || "";
+    els.campaignGlossaryTextarea.value = cfg.glossary || "";
 
     populatePresets();
     renderRosterRows();
@@ -893,14 +894,26 @@
         state.config.active_preset = res.active_preset;
         state.members = res.members || [];
         els.presetNameInput.value = res.active_preset || "";
+        els.campaignGlossaryTextarea.value = res.glossary || "";
         renderRosterRows();
       }
+    });
+
+    let glossarySaveTimer = null;
+    els.campaignGlossaryTextarea.addEventListener("input", () => {
+      if (glossarySaveTimer) clearTimeout(glossarySaveTimer);
+      glossarySaveTimer = setTimeout(async () => {
+        await window.pywebview.api.set_working_glossary(
+          els.campaignGlossaryTextarea.value
+        );
+      }, 280);
     });
 
     els.savePresetBtn.addEventListener("click", async () => {
       const res = await window.pywebview.api.save_preset(
         els.presetNameInput.value,
-        state.members
+        state.members,
+        els.campaignGlossaryTextarea.value
       );
       if (!res.ok) {
         showToast(res.error, true);
@@ -909,6 +922,7 @@
       state.config.presets = res.presets;
       state.config.active_preset = res.active_preset;
       state.members = res.members;
+      els.campaignGlossaryTextarea.value = res.glossary || "";
       populatePresets();
       renderRosterRows();
       showToast(`Saved preset '${res.active_preset}'.`);
@@ -924,6 +938,7 @@
       state.config.presets = res.presets;
       state.config.active_preset = res.active_preset;
       state.members = res.members;
+      els.campaignGlossaryTextarea.value = res.glossary || "";
       populatePresets();
       renderRosterRows();
       showToast("Campaign preset deleted.");
@@ -1114,6 +1129,7 @@
       ["savePresetBtn", "save-preset-btn"],
       ["deletePresetBtn", "delete-preset-btn"],
       ["rosterRows", "roster-rows"],
+      ["campaignGlossaryTextarea", "campaign-glossary-textarea"],
       ["saveSettingsBtn", "save-settings-btn"],
       ["apiKeyInput", "api-key-input"],
       ["toggleKeyVisBtn", "toggle-key-vis-btn"],

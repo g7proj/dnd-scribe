@@ -120,6 +120,18 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
         )
         assert len(roster_res["members"]) == 2
 
+        glossary_res = bridge.set_working_glossary("Osgel, Tirin, Waterdeep")
+        assert glossary_res == {"ok": True, "glossary": "Osgel, Tirin, Waterdeep"}
+        assert bridge.get_initial_state()["glossary"] == "Osgel, Tirin, Waterdeep"
+
+        preset_res = bridge.save_preset(
+            "Storm King",
+            [{"player_name": "Gianluca", "character_name": "", "is_dm": True}],
+            "Bryn Shander, Auril",
+        )
+        assert preset_res["ok"] is True
+        assert preset_res["glossary"] == "Bryn Shander, Auril"
+
         # Model refresh & preview toggle
         models_res = bridge.refresh_models("test-key-123", False)
         assert [m["id"] for m in models_res["models"]] == ["gemini-4-hydrogen"]

@@ -551,6 +551,7 @@ class TranscriptionPipeline:
         model: str,
         chunk_prompt_template: str,
         party_members: Sequence[PartyMember],
+        campaign_glossary: str = "",
         output_language: str,
         trim_silence: bool = False,
         chunking: ChunkingConfig,
@@ -637,6 +638,7 @@ class TranscriptionPipeline:
                 start_label=start_label,
                 end_label=end_label,
                 output_language=output_language,
+                campaign_glossary=campaign_glossary,
                 previous_transcript_tail=previous_tail,
             )
 
@@ -706,6 +708,7 @@ class TranscriptionPipeline:
         chunk_prompt_template: str = DEFAULT_CHUNK_PROMPT,
         summary_prompt_template: str = DEFAULT_SUMMARY_PROMPT,
         party_members: Sequence[PartyMember],
+        campaign_glossary: str = "",
         output_language: str = "auto",
         skip_if_exists: bool = False,
         chunking: ChunkingConfig | None = None,
@@ -891,6 +894,7 @@ class TranscriptionPipeline:
                         model=model,
                         chunk_prompt_template=chunk_prompt_template,
                         party_members=party_members,
+                        campaign_glossary=campaign_glossary,
                         output_language=output_language,
                         trim_silence=trim_silence,
                         chunking=chunking,
@@ -912,6 +916,7 @@ class TranscriptionPipeline:
                     chunk_index=1,
                     total_chunks=1,
                     output_language=output_language,
+                    campaign_glossary=campaign_glossary,
                 )
                 single_result = await self._transcribe_audio_segment(
                     converted_mp3,
@@ -979,6 +984,7 @@ class TranscriptionPipeline:
                 party_members,
                 full_transcript,
                 output_language=output_language,
+                campaign_glossary=campaign_glossary,
             )
             summary_result = await self._call_with_retry(
                 lambda: self._gemini_client.generate_text(
@@ -1062,6 +1068,7 @@ class TranscriptionPipeline:
         chunk_prompt_template: str = DEFAULT_CHUNK_PROMPT,
         summary_prompt_template: str = DEFAULT_SUMMARY_PROMPT,
         party_members: Sequence[PartyMember],
+        campaign_glossary: str = "",
         output_language: str = "auto",
         skip_existing_in_batch: bool = True,
         chunking: ChunkingConfig | None = None,
@@ -1143,6 +1150,7 @@ class TranscriptionPipeline:
                     chunk_prompt_template=chunk_prompt_template,
                     summary_prompt_template=summary_prompt_template,
                     party_members=party_members,
+                    campaign_glossary=campaign_glossary,
                     output_language=output_language,
                     skip_if_exists=is_batch and skip_existing_in_batch,
                     chunking=chunking,

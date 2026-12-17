@@ -6,6 +6,7 @@ from typing import Protocol
 
 PARTY_INFO_PLACEHOLDER: str = "{party_info}"
 OUTPUT_LANGUAGE_PLACEHOLDER: str = "{output_language}"
+CAMPAIGN_GLOSSARY_PLACEHOLDER: str = "{campaign_glossary}"
 
 _LEADING_TRANSCRIPT_HEADING_PATTERN = re.compile(
     r"^\s*#{1,3}\s+(?:\d+\.\s*)?.*transcript.*\n*",
@@ -38,6 +39,8 @@ Table Participants:
 Output Language:
 {output_language}
 
+{campaign_glossary}
+
 Instructions:
 - Produce ONLY the cleaned, diarized transcript of in-game dialogue, narration, and \
 relevant actions. Do NOT write a session summary, recap, or intro/outro commentary.
@@ -60,6 +63,8 @@ Table Participants:
 
 Output Language:
 {output_language}
+
+{campaign_glossary}
 
 Instructions:
 - Produce ONLY `## 1. Structured Session Summary` containing these subsections:
@@ -145,23 +150,43 @@ def format_party_info(members: Sequence[PartyMemberLike]) -> str:
     return "\n".join(lines)
 
 
+def format_campaign_glossary(glossary: str) -> str:
+    """Format canonical campaign proper nouns into a prompt section.
+
+    Args:
+        glossary: User-provided list or notes of NPC, deity, and location names.
+
+    Returns:
+        Formatted glossary section, or an empty string when no glossary is provided.
+    """
+    cleaned = glossary.strip()
+    if not cleaned:
+        return ""
+    return (
+        "Campaign Glossary / Canonical Names (use these exact spellings):\n"
+        f"{cleaned}"
+    )
+
+
 def render_prompt_template(
     template: str,
     members: Sequence[PartyMemberLike],
     *,
     output_language: str = "auto",
+    campaign_glossary: str = "",
     fallback_template: str = DEFAULT_CHUNK_PROMPT,
 ) -> str:
-    """Inject formatted party info and output language into a prompt template.
+    """Inject formatted party info, output language, and optional glossary into a template.
 
     Uses literal string replacement so unrelated curly braces in user-customized
     prompts never raise formatting exceptions.
 
     Args:
-        template: Prompt template string, typically containing ``{party_info}``
-            and ``{output_language}``.
+        template: Prompt template string, typically containing ``{party_info}``,
+            ``{output_language}``, and optional ``{campaign_glossary}``.
         members: Party roster to inject.
         output_language: Desired Markdown output language or ``"auto"``.
+        campaign_glossary: Optional canonical NPC/location/deity names.
         fallback_template: Template to use if ``template`` is blank.
 
     Returns:
@@ -170,6 +195,7 @@ def render_prompt_template(
     base = template.strip() or fallback_template
     party_block = format_party_info(members)
     language_instruction = format_output_language_instruction(output_language)
+    glossary_block = format_campaign_glossary(campaign_glossary)
 
     if PARTY_INFO_PLACEHOLDER in base:
         rendered = base.replace(PARTY_INFO_PLACEHOLDER, party_block)
@@ -177,8 +203,18 @@ def render_prompt_template(
         rendered = f"{base}\n\nTable Participants:\n{party_block}"
 
     if OUTPUT_LANGUAGE_PLACEHOLDER in rendered:
-        return rendered.replace(OUTPUT_LANGUAGE_PLACEHOLDER, language_instruction)
-    return f"{rendered}\n\nOutput Language:\n{language_instruction}"
+        rendered = rendered.replace(OUTPUT_LANGUAGE_PLACEHOLDER, language_instruction)
+    else:
+        rendered = f"{rendered}\n\nOutput Language:\n{language_instruction}"
+
+    if CAMPAIGN_GLOSSARY_PLACEHOLDER in rendered:
+        rendered = rendered.replace(CAMPAIGN_GLOSSARY_PLACEHOLDER, glossary_block)
+        rendered = re.sub(r"\n{3,}", "\n\n", rendered).strip()
+        return rendered
+
+    if glossary_block:
+        return f"{rendered}\n\n{glossary_block}"
+    return rendered
 
 
 def extract_transcript_tail(
@@ -221,6 +257,7 @@ def render_chunk_prompt(
     start_label: str = "00:00:00",
     end_label: str = "00:00:00",
     output_language: str = "auto",
+    campaign_glossary: str = "",
     previous_transcript_tail: str = "",
 ) -> str:
     """Build a Phase 1 audio transcription prompt with optional chunk continuity rules.
@@ -243,6 +280,7 @@ def render_chunk_prompt(
         template,
         members,
         output_language=output_language,
+        campaign_glossary=campaign_glossary,
         fallback_template=DEFAULT_CHUNK_PROMPT,
     )
     if total_chunks <= 1:
@@ -291,6 +329,7 @@ def render_summary_prompt(
     full_transcript: str,
     *,
     output_language: str = "auto",
+    campaign_glossary: str = "",
 ) -> str:
     """Build the Phase 2 text-only prompt to summarize the full merged transcript.
 
@@ -299,6 +338,7 @@ def render_summary_prompt(
         members: Active party roster.
         full_transcript: Complete cleaned diarized transcript from Phase 1.
         output_language: Desired Markdown output language or ``"auto"``.
+        campaign_glossary: Optional canonical NPC/location/deity names.
 
     Returns:
         Rendered Phase 2 prompt ready for a single text-only Gemini call.
@@ -307,6 +347,7 @@ def render_summary_prompt(
         template,
         members,
         output_language=output_language,
+        campaign_glossary=campaign_glossary,
         fallback_template=DEFAULT_SUMMARY_PROMPT,
     )
     cleaned_transcript = full_transcript.strip() or "(Empty transcript)"

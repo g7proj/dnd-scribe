@@ -45,9 +45,10 @@ Open **Party Roster** in the left navigation sidebar:
    - **Player Name:** The real-world speaker's name (e.g., `Gianluca`, `Denis`).
    - **Character Name:** Their in-game PC name (e.g., `Resner`, `Speranza`). When **DM** is checked, this field automatically switches to `Dungeon Master`.
    - **DM:** Check this box for the Game Master / Dungeon Master.
-2. Your working roster edits are saved automatically.
-3. **Campaign Presets:**
-   - Enter a campaign name (e.g., `Curse of Strahd`) and click **Save Preset** to store a named preset.
+2. Optionally fill in **Campaign Glossary / Canonical Names** (recurring NPCs, deities, locations) to prevent phonetic spelling drift across chunks.
+3. Your working roster and glossary edits are saved automatically.
+4. **Campaign Presets:**
+   - Enter a campaign name (e.g., `Curse of Strahd`) and click **Save Preset** to store both the roster and glossary as a named preset.
    - Use the **Campaign Preset** dropdown to switch between campaigns, or click **Delete** to remove a preset.
 
 ---

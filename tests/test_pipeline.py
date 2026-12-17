@@ -647,3 +647,48 @@ async def test_pipeline_trim_silence_logs_saved_duration_and_tokens(
         "Trimmed long silences:" in e.message and "19,200 audio tokens" in e.message
         for e in events
     )
+
+
+async def test_pipeline_injects_campaign_glossary_into_prompts(
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Campaign glossary names should reach both Phase 1 and Phase 2 prompts."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    seen_prompts: list[str] = []
+
+    def capture_generate(*, model: str, contents: object, **_kwargs: object) -> SimpleNamespace:
+        del model
+        prompt_text = str(contents[-1]) if isinstance(contents, list) else str(contents)
+        seen_prompts.append(prompt_text)
+        if len(seen_prompts) == 1:
+            return SimpleNamespace(text="**[Denis / Resner]:** Met Osgel in Tirin.")
+        return SimpleNamespace(text="## 1. Structured Session Summary\n- Met Osgel.")
+
+    mock_genai_client.models.generate_content.side_effect = capture_generate
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        party_members=sample_members,
+        campaign_glossary="Osgel, Tirin",
+    )
+
+    assert summary.processed == 1
+    assert len(seen_prompts) == 2
+    assert "Osgel, Tirin" in seen_prompts[0]
+    assert "Osgel, Tirin" in seen_prompts[1]

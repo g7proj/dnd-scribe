@@ -66,6 +66,7 @@ from src.core.preflight import (
     inspect_input_target,
 )
 from src.core.prompts import (
+    CAMPAIGN_GLOSSARY_PLACEHOLDER,
     DEFAULT_CHUNK_PROMPT,
     DEFAULT_SUMMARY_PROMPT,
     OUTPUT_LANGUAGE_PLACEHOLDER,
@@ -73,6 +74,7 @@ from src.core.prompts import (
     clean_chunk_transcript,
     clean_summary_markdown,
     extract_transcript_tail,
+    format_campaign_glossary,
     format_output_language_instruction,
     format_party_info,
     render_chunk_prompt,
@@ -88,6 +90,7 @@ __all__ = [
     "AudioConverter",
     "AuthenticationError",
     "BatchSummary",
+    "CAMPAIGN_GLOSSARY_PLACEHOLDER",
     "CampaignPreset",
     "ChunkCheckpointEntry",
     "ChunkingConfig",
@@ -130,6 +133,7 @@ __all__ = [
     "discover_audio_files",
     "extract_transcript_tail",
     "filter_transcription_models",
+    "format_campaign_glossary",
     "format_output_language_instruction",
     "format_party_info",
     "format_timestamp",

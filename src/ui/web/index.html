@@ -266,6 +266,17 @@
           <button class="btn-add-dashed" id="add-member-btn" type="button">+ Add Participant</button>
           <p class="card-hint">Changes to the active roster are saved automatically and applied to the next transcription.</p>
         </div>
+
+        <div class="card">
+          <div>
+            <h2>Campaign Glossary / Canonical Names</h2>
+            <p class="card-hint">List recurring NPCs, deities, factions, or locations with exact spellings to prevent phonetic drift across chunks.</p>
+          </div>
+          <label class="field-group">
+            <span>Canonical Names &amp; Terms (Optional)</span>
+            <textarea id="campaign-glossary-textarea" rows="4" placeholder="e.g. Osgel, Tirin, Waterdeep, Lathander — one per line or comma-separated"></textarea>
+          </label>
+        </div>
       </section>
 
       <!-- SETTINGS VIEW -->
@@ -391,7 +402,7 @@
             <summary>
               <div>
                 <strong>Advanced Prompts (2-Phase Pipeline)</strong>
-                <span class="small muted">Customize Phase 1 &amp; Phase 2 prompts while preserving <code>{party_info}</code> and <code>{output_language}</code></span>
+                <span class="small muted">Customize Phase 1 &amp; Phase 2 prompts while preserving <code>{party_info}</code>, <code>{output_language}</code>, and <code>{campaign_glossary}</code></span>
               </div>
             </summary>
             <div class="prompt-body">

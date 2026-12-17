@@ -135,3 +135,33 @@ def test_strip_chunk_artifacts_removes_boundary_markers_only() -> None:
         "---\n"
         "**[Gianluca - DM]:** Inside lies a ruby."
     )
+
+
+def test_campaign_glossary_injection_and_empty_omission(
+    sample_members: list[PartyMember],
+) -> None:
+    """Glossary block should appear when non-empty and be cleanly omitted when blank."""
+    without_glossary = render_chunk_prompt(
+        DEFAULT_CHUNK_PROMPT,
+        sample_members,
+        campaign_glossary="   ",
+    )
+    assert "{campaign_glossary}" not in without_glossary
+    assert "Campaign Glossary" not in without_glossary
+
+    with_glossary = render_chunk_prompt(
+        DEFAULT_CHUNK_PROMPT,
+        sample_members,
+        campaign_glossary="Osgel, Tirin, Lathander",
+    )
+    assert "Campaign Glossary / Canonical Names" in with_glossary
+    assert "Osgel, Tirin, Lathander" in with_glossary
+
+    custom_summary = render_summary_prompt(
+        "Summarize cleanly.\n{party_info}\n{output_language}",
+        sample_members,
+        "**[Denis / Resner]:** Hail!",
+        campaign_glossary="Osgel",
+    )
+    assert "Campaign Glossary / Canonical Names" in custom_summary
+    assert "Osgel" in custom_summary
