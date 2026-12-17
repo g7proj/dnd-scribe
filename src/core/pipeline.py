@@ -705,6 +705,7 @@ class TranscriptionPipeline:
         audio_path: Path,
         *,
         model: str,
+        summary_model: str | None = None,
         chunk_prompt_template: str = DEFAULT_CHUNK_PROMPT,
         summary_prompt_template: str = DEFAULT_SUMMARY_PROMPT,
         party_members: Sequence[PartyMember],
@@ -967,12 +968,16 @@ class TranscriptionPipeline:
                     cancel_event=cancel_event,
                 )
 
+            phase2_model = (summary_model or "").strip() or model
             full_transcript = "\n\n".join(transcript_blocks)
             await self._emit(
                 on_progress,
                 ProgressEvent(
                     stage=PipelineStage.SYNTHESIZING,
-                    message=f"Generating global session summary for '{audio_path.name}'...",
+                    message=(
+                        f"Generating global session summary for '{audio_path.name}' "
+                        f"with '{phase2_model}'..."
+                    ),
                     file_path=audio_path,
                     file_index=file_index,
                     total_files=total_files,
@@ -988,7 +993,7 @@ class TranscriptionPipeline:
             )
             summary_result = await self._call_with_retry(
                 lambda: self._gemini_client.generate_text(
-                    model=model,
+                    model=phase2_model,
                     prompt=summary_prompt,
                     thinking_mode=phase2_thinking_mode,
                 ),
@@ -1065,6 +1070,7 @@ class TranscriptionPipeline:
         target_path: Path,
         *,
         model: str,
+        summary_model: str | None = None,
         chunk_prompt_template: str = DEFAULT_CHUNK_PROMPT,
         summary_prompt_template: str = DEFAULT_SUMMARY_PROMPT,
         party_members: Sequence[PartyMember],
@@ -1147,6 +1153,7 @@ class TranscriptionPipeline:
                 result = await self.process_file(
                     audio_path,
                     model=model,
+                    summary_model=summary_model,
                     chunk_prompt_template=chunk_prompt_template,
                     summary_prompt_template=summary_prompt_template,
                     party_members=party_members,

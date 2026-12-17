@@ -101,6 +101,7 @@ def test_save_and_load_roundtrip(
     cfg = AppConfig(
         api_key="AIzaSySavedKey12345",
         selected_model="gemini-4-hydrogen",
+        summary_model="gemini-4-neon",
         show_preview_models=True,
         output_language="Italian",
         theme="light",
@@ -124,6 +125,7 @@ def test_save_and_load_roundtrip(
 
     assert loaded.api_key == "AIzaSySavedKey12345"
     assert loaded.selected_model == "gemini-4-hydrogen"
+    assert loaded.summary_model == "gemini-4-neon"
     assert loaded.show_preview_models is True
     assert loaded.output_language == "Italian"
     assert loaded.theme == "light"

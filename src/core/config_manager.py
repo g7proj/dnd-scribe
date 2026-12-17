@@ -192,6 +192,7 @@ class AppConfig(BaseModel):
 
     api_key: str = ""
     selected_model: str = ""
+    summary_model: str = ""
     show_preview_models: bool = False
     output_language: str = "auto"
     theme: str = "dark"
@@ -223,7 +224,13 @@ class AppConfig(BaseModel):
             request_delay_seconds=self.request_delay_seconds,
         )
 
-    @field_validator("api_key", "selected_model", "output_language", "working_glossary")
+    @field_validator(
+        "api_key",
+        "selected_model",
+        "summary_model",
+        "output_language",
+        "working_glossary",
+    )
     @classmethod
     def _strip_key_and_model(cls, value: str) -> str:
         return value.strip()

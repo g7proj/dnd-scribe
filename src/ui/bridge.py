@@ -199,6 +199,7 @@ class DesktopBridge:
         return {
             "api_key": self._config.api_key,
             "selected_model": self._config.selected_model,
+            "summary_model": self._config.summary_model,
             "selected_model_info": (
                 selected_info.model_dump(mode="json") if selected_info else None
             ),
@@ -337,6 +338,7 @@ class DesktopBridge:
         """Persist API key, model, output language, tier, chunking, and prompt settings."""
         cleaned_key = str(payload.get("api_key", "")).strip()
         cleaned_model = str(payload.get("selected_model", "")).strip()
+        cleaned_summary_model = str(payload.get("summary_model", "")).strip()
         show_preview = bool(payload.get("show_preview_models", False))
         output_language = str(payload.get("output_language", "auto")).strip() or "auto"
         raw_chunk_prompt = str(payload.get("chunk_prompt", "") or "")
@@ -361,6 +363,7 @@ class DesktopBridge:
             update={
                 "api_key": cleaned_key,
                 "selected_model": cleaned_model,
+                "summary_model": cleaned_summary_model,
                 "show_preview_models": show_preview,
                 "output_language": output_language,
                 "phase1_thinking_mode": phase1_thinking,
@@ -731,6 +734,7 @@ class DesktopBridge:
             summary = await pipeline.run(
                 target_path,
                 model=self._config.selected_model,
+                summary_model=self._config.summary_model or None,
                 chunk_prompt_template=self._config.chunk_prompt,
                 summary_prompt_template=self._config.summary_prompt,
                 party_members=members,

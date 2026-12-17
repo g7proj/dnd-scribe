@@ -21,7 +21,7 @@
 ## Key Features
 
 - **Secure Local API Key Storage:** Configure your `GEMINI_API_KEY` directly in the app and persist it locally via `platformdirs`—never hardcoded, committed, or written to logs.
-- **Dynamic Gemini 4+ Model Selection & Live Token Limits:** Automatically fetches available models from the Gemini API (`client.models.list()`), filters to transcription-ready **Gemini 4+** models (with an optional toggle for preview/dated releases), and displays live API `input_token_limit` / `output_token_limit` figures.
+- **Dynamic Gemini 4+ Model Selection & Split Phase 2 Model:** Automatically fetches available models from the Gemini API (`client.models.list()`), filters to transcription-ready **Gemini 4+** models (with an optional toggle for preview/dated releases), displays live API `input_token_limit` / `output_token_limit` figures, and optionally lets you pick a dedicated model for the text-only Phase 2 summary (`summary_model`).
 - **Pre-Flight Queue & Free Tier Estimator:** Scans selected files or folders before starting, shows per-file durations, skip vs. overwrite status, estimated token/request counts against live Gemini API context limits, and warns when Free Tier chunking is recommended.
 - **Single-File & Batch Folder Processing:** Transcribe a single recording (`.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) or batch-process a session folder (skipping existing `*_notes.md` files by default, with an optional **Overwrite existing** switch).
 - **Output Language Selector:** Choose *Auto (Match Audio Language)* or force a specific output language (English, Italian, Spanish, French, German, Portuguese) without editing the prompt.

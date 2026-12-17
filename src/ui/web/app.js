@@ -470,6 +470,33 @@
     }
   }
 
+  function renderSummaryModelOptions(models, preferredSummary) {
+    els.summaryModelSelect.innerHTML = "";
+    const sameOpt = document.createElement("option");
+    sameOpt.value = "";
+    sameOpt.textContent = "Same as Phase 1 model";
+    els.summaryModelSelect.appendChild(sameOpt);
+
+    const ids = new Set();
+    for (const m of models) {
+      ids.add(m.id);
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      const base =
+        m.display_name && m.display_name !== m.id ? `${m.display_name} (${m.id})` : m.id;
+      opt.textContent = base;
+      els.summaryModelSelect.appendChild(opt);
+    }
+
+    if (preferredSummary && !ids.has(preferredSummary)) {
+      const savedOpt = document.createElement("option");
+      savedOpt.value = preferredSummary;
+      savedOpt.textContent = preferredSummary;
+      els.summaryModelSelect.appendChild(savedOpt);
+    }
+    els.summaryModelSelect.value = preferredSummary || "";
+  }
+
   function formatUsageBadge(usage) {
     if (!usage || !usage.total_tokens) return "";
     const parts = [
@@ -639,6 +666,7 @@
     els.loadModelsBtn.disabled = false;
     state.models = res.models || [];
     renderModelOptions(state.models, state.config?.selected_model || "");
+    renderSummaryModelOptions(state.models, state.config?.summary_model || "");
     els.modelsStatusText.textContent = res.status || "";
     els.modelsStatusText.style.color = res.is_error ? "var(--rose)" : "";
 
@@ -672,6 +700,7 @@
     els.apiKeyInput.value = cfg.api_key || "";
     els.showPreviewToggle.checked = Boolean(cfg.show_preview_models);
     renderModelOptions(state.models, cfg.selected_model || "");
+    renderSummaryModelOptions(state.models, cfg.summary_model || "");
 
     const FREE_TIER_PRIVACY_MSG =
       "Privacy Notice: Under Google's Gemini API Free Tier terms, audio files and prompts sent to the API may be used by Google to train and improve its models. Switch to a Paid Tier (billing enabled) if you want your recordings excluded from model training.";
@@ -969,8 +998,10 @@
       if (res.models && res.models.length) {
         state.models = res.models;
         renderModelOptions(state.models, els.modelSelect.value);
+        renderSummaryModelOptions(state.models, els.summaryModelSelect.value);
       } else if (state.models.length) {
         renderModelOptions(res.models || [], "");
+        renderSummaryModelOptions(res.models || [], els.summaryModelSelect.value);
       }
       if (res.status) {
         els.modelsStatusText.textContent = res.status;
@@ -1041,6 +1072,7 @@
       const res = await window.pywebview.api.save_settings({
         api_key: els.apiKeyInput.value,
         selected_model: els.modelSelect.value,
+        summary_model: els.summaryModelSelect.value,
         show_preview_models: els.showPreviewToggle.checked,
         output_language: els.settingsLanguageSelect.value,
         phase1_thinking_mode: els.phase1ThinkingSelect.value,
@@ -1063,6 +1095,7 @@
       if (res.models_result) {
         state.models = res.models_result.models || [];
         renderModelOptions(state.models, res.state.selected_model);
+        renderSummaryModelOptions(state.models, res.state.summary_model || "");
         els.modelsStatusText.textContent = res.models_result.status || "";
         els.modelsStatusText.style.color = res.models_result.is_error ? "var(--rose)" : "";
       }
@@ -1136,6 +1169,7 @@
       ["loadModelsBtn", "load-models-btn"],
       ["modelsStatusText", "models-status-text"],
       ["modelSelect", "model-select"],
+      ["summaryModelSelect", "summary-model-select"],
       ["showPreviewToggle", "show-preview-toggle"],
       ["settingsLanguageSelect", "settings-language-select"],
       ["phase1ThinkingSelect", "phase1-thinking-select"],

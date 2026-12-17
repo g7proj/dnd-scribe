@@ -692,3 +692,45 @@ async def test_pipeline_injects_campaign_glossary_into_prompts(
     assert len(seen_prompts) == 2
     assert "Osgel, Tirin" in seen_prompts[0]
     assert "Osgel, Tirin" in seen_prompts[1]
+
+
+async def test_pipeline_uses_separate_phase2_summary_model(
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """When summary_model is set, Phase 1 uses model and Phase 2 uses summary_model."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    called_models: list[str] = []
+
+    def capture_model(*, model: str, contents: object, **_kwargs: object) -> SimpleNamespace:
+        del contents
+        called_models.append(model)
+        if len(called_models) == 1:
+            return SimpleNamespace(text="**[Denis / Resner]:** Phase 1 transcript.")
+        return SimpleNamespace(text="## 1. Structured Session Summary\n- Phase 2 summary.")
+
+    mock_genai_client.models.generate_content.side_effect = capture_model
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        summary_model="gemini-4-neon",
+        party_members=sample_members,
+    )
+
+    assert summary.processed == 1
+    assert called_models == ["gemini-4-hydrogen", "gemini-4-neon"]

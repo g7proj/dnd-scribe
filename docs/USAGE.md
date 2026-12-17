@@ -92,8 +92,9 @@ Open **Settings** -> **Free Tier / Long Audio Chunking**:
    - **Trim long silences (> 2.5s) before uploading (Optional):** Trims dead pauses (bathroom breaks, rule lookups) with a conservative RMS filter (`-42dB`, preserving `0.75s` margins) during mono MP3 conversion and logs the saved audio duration and estimated audio tokens.
 3. DnD Scribe aligns cuts to natural pauses (`silencedetect`), runs Phase 1 across all chunks with local checkpoints (so daily RPD limits or interruptions resume cleanly), and then executes Phase 2 to produce one unified `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`.
 
-### Thinking Optimization (Cost & Quality)
-In **Settings**, you can independently tune reasoning for each phase:
+### Thinking Optimization & Split Phase 2 Model (Cost & Quality)
+In **Settings**, you can independently tune models and reasoning for each phase:
+- **Phase 2 Summary Model (Optional):** Keep `"Same as Phase 1 model"` or pick a higher-reasoning model specifically for the low-cost text-only Phase 2 summary call while keeping audio transcription on a fast/economical model.
 - **Phase 1 Thinking (Audio):** Defaults to **Off / Minimal (Save cost)** (`thinking_budget=0` with automatic fallback if a model requires `MINIMAL`/`LOW`), eliminating unnecessary reasoning tokens during pure audio transcription.
 - **Phase 2 Thinking (Summary):** Defaults to **Model Default** (or choose **High Reasoning**, **Low**, or **Off / Minimal**) for the single global summary call.
 

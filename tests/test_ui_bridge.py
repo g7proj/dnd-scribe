@@ -71,6 +71,7 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
             {
                 "api_key": "test-key-123",
                 "selected_model": "gemini-4-hydrogen",
+                "summary_model": "gemini-4-neon",
                 "show_preview_models": False,
                 "output_language": "English",
                 "phase1_thinking_mode": "low",
@@ -88,6 +89,7 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
             }
         )
         assert save_res["ok"] is True
+        assert save_res["state"]["summary_model"] == "gemini-4-neon"
         assert save_res["state"]["trim_silence"] is True
         assert save_res["state"]["phase1_thinking_mode"] == "low"
         assert save_res["state"]["phase2_thinking_mode"] == "high"
