@@ -711,6 +711,7 @@
     applyTierUI(chunking.is_free_tier ?? true, state.savedFreeTierDelay);
     els.chunkingFields.classList.toggle("hidden", !els.chunkingEnabledToggle.checked);
     els.overwriteExistingToggle.checked = Boolean(cfg.overwrite_existing);
+    els.trimSilenceToggle.checked = Boolean(cfg.trim_silence);
     els.phase1ThinkingSelect.value = cfg.phase1_thinking_mode || "off";
     els.phase2ThinkingSelect.value = cfg.phase2_thinking_mode || "default";
     els.chunkPromptTextarea.value = cfg.chunk_prompt || "";
@@ -1029,6 +1030,7 @@
         output_language: els.settingsLanguageSelect.value,
         phase1_thinking_mode: els.phase1ThinkingSelect.value,
         phase2_thinking_mode: els.phase2ThinkingSelect.value,
+        trim_silence: els.trimSilenceToggle.checked,
         chunk_prompt: els.chunkPromptTextarea.value,
         summary_prompt: els.summaryPromptTextarea.value,
         chunking: {
@@ -1126,6 +1128,7 @@
       ["planPaidBtn", "plan-paid-btn"],
       ["tierNoticeBox", "tier-notice-box"],
       ["chunkingEnabledToggle", "chunking-enabled-toggle"],
+      ["trimSilenceToggle", "trim-silence-toggle"],
       ["chunkingFields", "chunking-fields"],
       ["chunkMinutesInput", "chunk-minutes-input"],
       ["chunkOverlapInput", "chunk-overlap-input"],

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import logging
@@ -193,6 +194,8 @@ def _compute_session_fingerprint(
     model: str,
     chunking: ChunkingConfig,
     output_language: str,
+    *,
+    trim_silence: bool = False,
 ) -> str:
     stat = audio_path.stat()
     raw = "|".join(
@@ -204,6 +207,7 @@ def _compute_session_fingerprint(
             str(chunking.chunk_duration_minutes),
             str(chunking.overlap_seconds),
             output_language.strip().lower(),
+            str(trim_silence),
         ]
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
@@ -548,6 +552,7 @@ class TranscriptionPipeline:
         chunk_prompt_template: str,
         party_members: Sequence[PartyMember],
         output_language: str,
+        trim_silence: bool = False,
         chunking: ChunkingConfig,
         effective_delay: int,
         retry_cooldown: int,
@@ -566,6 +571,7 @@ class TranscriptionPipeline:
             model,
             chunking,
             output_language,
+            trim_silence=trim_silence,
         )
         checkpoint = await asyncio.to_thread(
             self._load_checkpoint,
@@ -705,6 +711,7 @@ class TranscriptionPipeline:
         chunking: ChunkingConfig | None = None,
         phase1_thinking_mode: str = "off",
         phase2_thinking_mode: str = "default",
+        trim_silence: bool = False,
         file_index: int = 1,
         total_files: int = 1,
         on_progress: ProgressCallback | None = None,
@@ -764,21 +771,73 @@ class TranscriptionPipeline:
         with tempfile.TemporaryDirectory(prefix="dnd_scribe_") as tmp_dir_str:
             tmp_dir = Path(tmp_dir_str)
             self._ensure_not_cancelled(cancel_event)
-            await self._emit(
-                on_progress,
-                ProgressEvent(
-                    stage=PipelineStage.CONVERTING,
-                    message=f"Converting '{audio_path.name}' to mono 64 kbps MP3...",
-                    file_path=audio_path,
-                    file_index=file_index,
-                    total_files=total_files,
-                    progress=base_progress + slice_span * 0.10,
-                ),
-            )
-            converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
-                audio_path,
-                tmp_dir,
-            )
+            before_duration: float | None = None
+            if trim_silence:
+                with contextlib.suppress(AudioConversionError):
+                    probed = await self._audio_converter.get_audio_duration(audio_path)
+                    if isinstance(probed, (int, float)):
+                        before_duration = float(probed)
+                await self._emit(
+                    on_progress,
+                    ProgressEvent(
+                        stage=PipelineStage.CONVERTING,
+                        message=(
+                            f"Converting '{audio_path.name}' to mono 64 kbps MP3 "
+                            "and trimming long silences (> 2.5s)..."
+                        ),
+                        file_path=audio_path,
+                        file_index=file_index,
+                        total_files=total_files,
+                        progress=base_progress + slice_span * 0.10,
+                    ),
+                )
+                converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
+                    audio_path,
+                    tmp_dir,
+                    trim_silence=True,
+                )
+                if before_duration is not None:
+                    with contextlib.suppress(AudioConversionError):
+                        after_probed = await self._audio_converter.get_audio_duration(converted_mp3)
+                        if isinstance(after_probed, (int, float)) and before_duration > float(
+                            after_probed
+                        ):
+                            after_duration = float(after_probed)
+                            saved_secs = before_duration - after_duration
+                            saved_tokens = int(round(saved_secs * 32))
+                            await self._emit(
+                                on_progress,
+                                ProgressEvent(
+                                    stage=PipelineStage.CONVERTING,
+                                    message=(
+                                        f"Trimmed long silences: "
+                                        f"{format_timestamp(before_duration)} -> "
+                                        f"{format_timestamp(after_duration)} "
+                                        f"(saved {format_timestamp(saved_secs)} / "
+                                        f"~{saved_tokens:,} audio tokens)."
+                                    ),
+                                    file_path=audio_path,
+                                    file_index=file_index,
+                                    total_files=total_files,
+                                    progress=base_progress + slice_span * 0.15,
+                                ),
+                            )
+            else:
+                await self._emit(
+                    on_progress,
+                    ProgressEvent(
+                        stage=PipelineStage.CONVERTING,
+                        message=f"Converting '{audio_path.name}' to mono 64 kbps MP3...",
+                        file_path=audio_path,
+                        file_index=file_index,
+                        total_files=total_files,
+                        progress=base_progress + slice_span * 0.10,
+                    ),
+                )
+                converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
+                    audio_path,
+                    tmp_dir,
+                )
 
             chunks: list[AudioChunk] = []
             if chunking is not None and chunking.enabled:
@@ -833,6 +892,7 @@ class TranscriptionPipeline:
                         chunk_prompt_template=chunk_prompt_template,
                         party_members=party_members,
                         output_language=output_language,
+                        trim_silence=trim_silence,
                         chunking=chunking,
                         effective_delay=effective_delay,
                         retry_cooldown=retry_cooldown,
@@ -1007,6 +1067,7 @@ class TranscriptionPipeline:
         chunking: ChunkingConfig | None = None,
         phase1_thinking_mode: str = "off",
         phase2_thinking_mode: str = "default",
+        trim_silence: bool = False,
         on_progress: ProgressCallback | None = None,
         cancel_event: asyncio.Event | None = None,
     ) -> BatchSummary:
@@ -1087,6 +1148,7 @@ class TranscriptionPipeline:
                     chunking=chunking,
                     phase1_thinking_mode=phase1_thinking_mode,
                     phase2_thinking_mode=phase2_thinking_mode,
+                    trim_silence=trim_silence,
                     file_index=idx,
                     total_files=total_files,
                     on_progress=on_progress,

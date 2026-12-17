@@ -603,3 +603,47 @@ async def test_pipeline_paid_tier_skips_cooldown_between_chunks(
     assert "End of Part 2" not in output_text
     assert "---" not in output_text
     assert "**[Denis / Resner]:** Part one.\n\n**[Zac / Speranza]:** Part two." in output_text
+
+
+async def test_pipeline_trim_silence_logs_saved_duration_and_tokens(
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """When trim_silence=True, pipeline invokes trimmed conversion and logs token savings."""
+    converter = MagicMock(spec=AudioConverter)
+    converter.get_audio_duration = AsyncMock(side_effect=[3600.0, 3000.0])
+
+    async def fake_convert(
+        input_path: Path,
+        output_dir: Path,
+        *,
+        trim_silence: bool = False,
+    ) -> Path:
+        assert trim_silence is True
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    events: list[ProgressEvent] = []
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        party_members=sample_members,
+        trim_silence=True,
+        on_progress=events.append,
+    )
+
+    assert summary.processed == 1
+    assert any(
+        "Trimmed long silences:" in e.message and "19,200 audio tokens" in e.message
+        for e in events
+    )

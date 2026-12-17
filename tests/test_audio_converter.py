@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.core.audio_converter import (
+    CONSERVATIVE_SILENCE_REMOVE_FILTER,
     AudioConverter,
     choose_best_cut_point,
     format_timestamp,
@@ -59,6 +60,17 @@ async def test_convert_to_mono_mp3_invokes_ffmpeg_correctly(
     assert captured_args[captured_args.index("-ac") + 1] == "1"
     assert "-b:a" in captured_args
     assert captured_args[captured_args.index("-b:a") + 1] == "64k"
+    assert "-af" not in captured_args
+
+    captured_args.clear()
+    trimmed = await converter.convert_to_mono_mp3(
+        sample_audio_file,
+        tmp_path / "out_trimmed",
+        trim_silence=True,
+    )
+    assert trimmed.is_file()
+    assert "-af" in captured_args
+    assert captured_args[captured_args.index("-af") + 1] == CONSERVATIVE_SILENCE_REMOVE_FILTER
 
 
 async def test_convert_to_mono_mp3_missing_or_unsupported(tmp_path: Path) -> None:

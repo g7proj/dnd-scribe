@@ -18,6 +18,10 @@ SUPPORTED_AUDIO_EXTENSIONS: frozenset[str] = frozenset(
 )
 DEFAULT_AUDIO_BITRATE: str = "64k"
 MIN_TAIL_CHUNK_SECONDS: float = 180.0
+CONSERVATIVE_SILENCE_REMOVE_FILTER: str = (
+    "silenceremove=stop_periods=-1:stop_duration=2.5:"
+    "stop_threshold=-42dB:stop_silence=0.75:detection=rms"
+)
 
 _DURATION_PATTERN = re.compile(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
 _SILENCE_START_PATTERN = re.compile(r"silence_start:\s*([0-9]+(?:\.[0-9]+)?)")
@@ -195,6 +199,7 @@ class AudioConverter:
         output_dir: Path,
         *,
         bitrate: str = DEFAULT_AUDIO_BITRATE,
+        trim_silence: bool = False,
     ) -> Path:
         """Transcode an input audio file to mono MP3 inside ``output_dir``.
 
@@ -202,6 +207,8 @@ class AudioConverter:
             input_path: Source audio file path.
             output_dir: Temporary directory where the converted MP3 will be written.
             bitrate: Target audio bitrate (defaults to ``"64k"``).
+            trim_silence: When ``True``, applies a conservative ``silenceremove``
+                filter to trim pauses longer than 2.5s while keeping 0.75s margins.
 
         Returns:
             Path to the converted mono MP3 file.
@@ -228,11 +235,15 @@ class AudioConverter:
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"{input_path.stem}_converted.mp3"
 
-        returncode, stderr_text = await self._run_ffmpeg(
+        ffmpeg_args: list[str] = [
+            "-y",
+            "-i",
+            str(input_path),
+        ]
+        if trim_silence:
+            ffmpeg_args.extend(["-af", CONSERVATIVE_SILENCE_REMOVE_FILTER])
+        ffmpeg_args.extend(
             [
-                "-y",
-                "-i",
-                str(input_path),
                 "-ac",
                 "1",
                 "-b:a",
@@ -243,6 +254,8 @@ class AudioConverter:
                 str(output_path),
             ]
         )
+
+        returncode, stderr_text = await self._run_ffmpeg(ffmpeg_args)
 
         if returncode != 0 or not output_path.is_file():
             last_line = stderr_text.splitlines()[-1] if stderr_text else "Unknown ffmpeg error."

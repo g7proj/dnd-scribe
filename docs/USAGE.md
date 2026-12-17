@@ -88,6 +88,7 @@ Open **Settings** -> **Free Tier / Long Audio Chunking**:
    - **Why keep 60-minute chunking on Paid Tier?** Splitting multi-hour sessions into `60`-minute silence-aligned segments prevents context compression and hallucinations, improving speaker diarization accuracy even when rate limits are not a concern.
    - **Chunk (min):** `60` — Recordings shorter than this run Phase 1 in a single pass.
    - **Overlap (sec):** `60` — Leads each subsequent chunk with 60 seconds of prior audio for speaker continuity without duplicating dialogue (even across off-topic breaks).
+   - **Trim long silences (> 2.5s) before uploading (Optional):** Trims dead pauses (bathroom breaks, rule lookups) with a conservative RMS filter (`-42dB`, preserving `0.75s` margins) during mono MP3 conversion and logs the saved audio duration and estimated audio tokens.
 3. DnD Scribe aligns cuts to natural pauses (`silencedetect`), runs Phase 1 across all chunks with local checkpoints (so daily RPD limits or interruptions resume cleanly), and then executes Phase 2 to produce one unified `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`.
 
 ### Thinking Optimization (Cost & Quality)

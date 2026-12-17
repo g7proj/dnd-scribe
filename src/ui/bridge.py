@@ -210,6 +210,7 @@ class DesktopBridge:
             "overwrite_existing": self._config.overwrite_existing,
             "phase1_thinking_mode": self._config.phase1_thinking_mode,
             "phase2_thinking_mode": self._config.phase2_thinking_mode,
+            "trim_silence": self._config.trim_silence,
             "chunk_prompt": self._config.chunk_prompt,
             "default_chunk_prompt": DEFAULT_CHUNK_PROMPT,
             "summary_prompt": self._config.summary_prompt,
@@ -350,6 +351,7 @@ class DesktopBridge:
         phase2_thinking = (
             raw_p2_thinking if raw_p2_thinking in PHASE2_THINKING_MODES else "default"
         )
+        trim_silence = bool(payload.get("trim_silence", self._config.trim_silence))
         chunking = _coerce_chunking(payload.get("chunking"), self._config.chunking_config)
         key_changed = cleaned_key != self._config.api_key
 
@@ -361,6 +363,7 @@ class DesktopBridge:
                 "output_language": output_language,
                 "phase1_thinking_mode": phase1_thinking,
                 "phase2_thinking_mode": phase2_thinking,
+                "trim_silence": trim_silence,
                 "chunk_prompt": chunk_prompt,
                 "summary_prompt": summary_prompt,
                 "enable_chunking": chunking.enabled,
@@ -699,6 +702,7 @@ class DesktopBridge:
                 chunking=self._config.chunking_config,
                 phase1_thinking_mode=self._config.phase1_thinking_mode,
                 phase2_thinking_mode=self._config.phase2_thinking_mode,
+                trim_silence=self._config.trim_silence,
                 on_progress=on_progress,
                 cancel_event=self._cancel_event,
             )

@@ -1,6 +1,7 @@
 """Core business logic and external service integrations for DnD Scribe."""
 
 from src.core.audio_converter import (
+    CONSERVATIVE_SILENCE_REMOVE_FILTER,
     DEFAULT_AUDIO_BITRATE,
     SUPPORTED_AUDIO_EXTENSIONS,
     AudioChunk,
@@ -90,6 +91,7 @@ __all__ = [
     "CampaignPreset",
     "ChunkCheckpointEntry",
     "ChunkingConfig",
+    "CONSERVATIVE_SILENCE_REMOVE_FILTER",
     "ConfigManager",
     "ConfigurationError",
     "DEFAULT_AUDIO_BITRATE",

@@ -353,6 +353,15 @@
 
             <label class="switch-label">
               <span class="toggle-control">
+                <input type="checkbox" id="trim-silence-toggle" />
+                <span class="toggle-slider" aria-hidden="true"></span>
+              </span>
+              <span>Trim long silences (&gt; 2.5s) before uploading</span>
+            </label>
+            <p class="field-hint">Conservative RMS filter keeps 0.75s margins around speech to avoid cutting soft syllables while trimming bathroom breaks or rule lookups.</p>
+
+            <label class="switch-label">
+              <span class="toggle-control">
                 <input type="checkbox" id="chunking-enabled-toggle" />
                 <span class="toggle-slider" aria-hidden="true"></span>
               </span>

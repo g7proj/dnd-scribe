@@ -203,6 +203,7 @@ class AppConfig(BaseModel):
     request_delay_seconds: int = Field(default=65, ge=0, le=300)
     phase1_thinking_mode: str = "off"
     phase2_thinking_mode: str = "default"
+    trim_silence: bool = False
 
     @property
     def chunking_config(self) -> ChunkingConfig:

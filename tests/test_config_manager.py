@@ -85,6 +85,7 @@ def test_load_defaults_and_env_fallback(
     assert config.summary_prompt == DEFAULT_SUMMARY_PROMPT
     assert config.phase1_thinking_mode == "off"
     assert config.phase2_thinking_mode == "default"
+    assert config.trim_silence is False
     assert config.presets == []
 
 
@@ -111,6 +112,7 @@ def test_save_and_load_roundtrip(
         request_delay_seconds=70,
         phase1_thinking_mode="low",
         phase2_thinking_mode="high",
+        trim_silence=True,
         active_preset="Curse of Strahd",
         presets=[preset],
         working_roster=sample_members,
@@ -128,6 +130,7 @@ def test_save_and_load_roundtrip(
     assert loaded.overwrite_existing is True
     assert loaded.phase1_thinking_mode == "low"
     assert loaded.phase2_thinking_mode == "high"
+    assert loaded.trim_silence is True
     assert AppConfig(theme="invalid-value").theme == "dark"
     assert AppConfig(phase1_thinking_mode="bogus").phase1_thinking_mode == "off"
     assert AppConfig(phase2_thinking_mode="bogus").phase2_thinking_mode == "default"

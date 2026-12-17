@@ -75,6 +75,7 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
                 "output_language": "English",
                 "phase1_thinking_mode": "low",
                 "phase2_thinking_mode": "high",
+                "trim_silence": True,
                 "chunk_prompt": "Custom chunk prompt {party_info}",
                 "summary_prompt": "Custom summary prompt {party_info}",
                 "chunking": {
@@ -87,6 +88,7 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
             }
         )
         assert save_res["ok"] is True
+        assert save_res["state"]["trim_silence"] is True
         assert save_res["state"]["phase1_thinking_mode"] == "low"
         assert save_res["state"]["phase2_thinking_mode"] == "high"
         assert save_res["state"]["chunking"]["is_free_tier"] is False
