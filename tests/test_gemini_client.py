@@ -345,3 +345,41 @@ async def test_delete_file_swallows_cleanup_errors(mock_genai_client: MagicMock)
     mock_genai_client.files.delete.side_effect = RuntimeError("Network hiccup")
     client = GeminiClient("test-key-123", client_factory=lambda _: mock_genai_client)
     await client.delete_file("files/abc123")
+
+
+async def test_thinking_budget_and_400_fallback_cascade(mock_genai_client: MagicMock) -> None:
+    """thinking_mode='off' tries budget=0 then falls back on 400 thinking errors."""
+    seen_budgets: list[int | None] = []
+    seen_levels: list[str | None] = []
+
+    class ThinkingRejectedError(Exception):
+        code = 400
+        status = "INVALID_ARGUMENT"
+
+    def fake_generate(*, model: str, contents: object, **kwargs: object) -> SimpleNamespace:
+        del model, contents
+        cfg = kwargs.get("config")
+        tc = getattr(cfg, "thinking_config", None)
+        if tc is None:
+            seen_budgets.append(None)
+            seen_levels.append(None)
+            return SimpleNamespace(text="Fallback default success.")
+
+        budget = getattr(tc, "thinking_budget", None)
+        level = getattr(tc, "thinking_level", None)
+        seen_budgets.append(budget)
+        seen_levels.append(str(level) if level is not None else None)
+        if budget == 0:
+            raise ThinkingRejectedError("thinking_budget=0 is not supported on this model")
+        if level is not None and "MINIMAL" in str(level):
+            raise ThinkingRejectedError("MINIMAL thinking_level is not supported")
+        return SimpleNamespace(text="Fallback LOW success.")
+
+    mock_genai_client.models.generate_content.side_effect = fake_generate
+    client = GeminiClient("test-key-123", client_factory=lambda _: mock_genai_client)
+    res = await client.generate_text("gemini-4-hydrogen", "Prompt", thinking_mode="off")
+
+    assert res.text == "Fallback LOW success."
+    assert seen_budgets[0] == 0
+    assert any(lvl and "MINIMAL" in lvl for lvl in seen_levels)
+    assert any(lvl and "LOW" in lvl for lvl in seen_levels)

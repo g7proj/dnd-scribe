@@ -326,7 +326,7 @@ async def test_pipeline_chunked_map_reduce_and_resume(
     # Second run: chunk 1 is resumed from checkpoint, chunk 2 + Phase 2 global summary run!
     captured_prompts: list[str] = []
 
-    def generate_resume(*, model: str, contents: object) -> SimpleNamespace:
+    def generate_resume(*, model: str, contents: object, **_kwargs: object) -> SimpleNamespace:
         prompt_text = str(contents[-1]) if isinstance(contents, list) else str(contents)
         captured_prompts.append(prompt_text)
         if len(captured_prompts) == 1:

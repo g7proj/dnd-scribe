@@ -73,6 +73,8 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
                 "selected_model": "gemini-4-hydrogen",
                 "show_preview_models": False,
                 "output_language": "English",
+                "phase1_thinking_mode": "low",
+                "phase2_thinking_mode": "high",
                 "chunk_prompt": "Custom chunk prompt {party_info}",
                 "summary_prompt": "Custom summary prompt {party_info}",
                 "chunking": {
@@ -85,6 +87,8 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
             }
         )
         assert save_res["ok"] is True
+        assert save_res["state"]["phase1_thinking_mode"] == "low"
+        assert save_res["state"]["phase2_thinking_mode"] == "high"
         assert save_res["state"]["chunking"]["is_free_tier"] is False
         assert save_res["state"]["chunk_prompt"] == "Custom chunk prompt {party_info}"
         assert save_res["state"]["summary_prompt"] == "Custom summary prompt {party_info}"

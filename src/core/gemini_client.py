@@ -12,6 +12,7 @@ from typing import Any
 
 from google import genai
 from google.genai import errors as genai_errors
+from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.config_manager import redact_secret
@@ -244,6 +245,40 @@ def _extract_usage_metadata(response: Any) -> TokenUsage:
         cached_tokens=cached,
         total_tokens=total,
     )
+
+
+def _build_thinking_candidates(
+    thinking_mode: str,
+) -> list[tuple[str, types.ThinkingConfig | None]]:
+    normalized = thinking_mode.strip().lower()
+    if normalized == "off":
+        return [
+            ("budget=0", types.ThinkingConfig(thinking_budget=0)),
+            ("level=MINIMAL", types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)),
+            ("level=LOW", types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW)),
+            ("default", None),
+        ]
+    if normalized == "low":
+        return [
+            ("level=LOW", types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW)),
+            ("default", None),
+        ]
+    if normalized == "high":
+        return [
+            ("level=HIGH", types.ThinkingConfig(thinking_level=types.ThinkingLevel.HIGH)),
+            ("default", None),
+        ]
+    return [("default", None)]
+
+
+def _is_thinking_config_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None)
+    status = str(getattr(exc, "status", "") or "").upper()
+    msg = str(exc).lower()
+    is_bad_request = code == 400 or "INVALID_ARGUMENT" in status or "400" in msg
+    if not is_bad_request:
+        return False
+    return any(term in msg for term in ("thinking", "budget", "thinking_level"))
 
 
 class GeminiClient:
@@ -569,6 +604,7 @@ class GeminiClient:
         *,
         context: str,
         empty_message: str,
+        thinking_mode: str = "default",
     ) -> GenerationResult:
         target_model = _normalize_model_id(model.strip())
         if not target_model:
@@ -577,15 +613,39 @@ class GeminiClient:
                 user_message="Please select a Gemini model in Settings before running.",
             )
 
-        try:
-            response = await asyncio.to_thread(
-                lambda: self._client.models.generate_content(
-                    model=target_model,
-                    contents=contents,
-                )
-            )
-        except Exception as exc:
-            raise self._map_error(exc, f"{context} with '{target_model}'") from exc
+        candidates = _build_thinking_candidates(thinking_mode)
+        response: Any = None
+        for idx, (label, thinking_cfg) in enumerate(candidates):
+            has_next = idx < len(candidates) - 1
+            try:
+                if thinking_cfg is None:
+                    response = await asyncio.to_thread(
+                        lambda: self._client.models.generate_content(
+                            model=target_model,
+                            contents=contents,
+                        )
+                    )
+                else:
+                    gen_cfg = types.GenerateContentConfig(thinking_config=thinking_cfg)
+                    response = await asyncio.to_thread(
+                        self._client.models.generate_content,
+                        model=target_model,
+                        contents=contents,
+                        config=gen_cfg,
+                    )
+                break
+            except Exception as exc:
+                if has_next and _is_thinking_config_error(exc):
+                    next_label = candidates[idx + 1][0]
+                    logger.warning(
+                        "Model '%s' rejected thinking config (%s); falling back to %s: %s",
+                        target_model,
+                        label,
+                        next_label,
+                        self._sanitize(str(exc)),
+                    )
+                    continue
+                raise self._map_error(exc, f"{context} with '{target_model}'") from exc
 
         text = str(getattr(response, "text", "") or "").strip()
         if not text:
@@ -600,6 +660,8 @@ class GeminiClient:
         model: str,
         uploaded_file: UploadedFileInfo,
         prompt: str,
+        *,
+        thinking_mode: str = "default",
     ) -> GenerationResult:
         """Generate structured Markdown notes from an active Gemini file and prompt.
 
@@ -607,6 +669,8 @@ class GeminiClient:
             model: Gemini model identifier (for example ``"gemini-4-hydrogen"``).
             uploaded_file: Active remote file returned by ``wait_until_active``.
             prompt: Rendered prompt text including party roster details.
+            thinking_mode: Thinking configuration mode (``"off"``, ``"low"``,
+                ``"default"``, or ``"high"``).
 
         Returns:
             ``GenerationResult`` containing generated Markdown and token usage.
@@ -624,14 +688,23 @@ class GeminiClient:
             [file_arg, prompt],
             context="Generating notes",
             empty_message="Gemini returned an empty response for this audio file.",
+            thinking_mode=thinking_mode,
         )
 
-    async def generate_text(self, model: str, prompt: str) -> GenerationResult:
-        """Run text-only generation (for example, merging chunk summaries).
+    async def generate_text(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        thinking_mode: str = "default",
+    ) -> GenerationResult:
+        """Run text-only generation (for example, Phase 2 session summary synthesis).
 
         Args:
             model: Gemini model identifier to invoke.
             prompt: Rendered text prompt.
+            thinking_mode: Thinking configuration mode (``"off"``, ``"low"``,
+                ``"default"``, or ``"high"``).
 
         Returns:
             ``GenerationResult`` containing generated Markdown/text and token usage.
@@ -644,6 +717,7 @@ class GeminiClient:
             [prompt],
             context="Synthesizing session summary",
             empty_message="Gemini returned an empty summary synthesis response.",
+            thinking_mode=thinking_mode,
         )
 
     async def delete_file(self, file_name: str) -> None:

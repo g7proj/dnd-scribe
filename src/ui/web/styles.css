@@ -1213,6 +1213,12 @@ textarea {
   font-size: 11.5px;
 }
 
+.dual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .triple-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

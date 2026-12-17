@@ -27,6 +27,9 @@ SUPPORTED_OUTPUT_LANGUAGES: tuple[tuple[str, str], ...] = (
     ("Portuguese", "Portuguese"),
 )
 
+PHASE1_THINKING_MODES: tuple[str, ...] = ("off", "low", "default")
+PHASE2_THINKING_MODES: tuple[str, ...] = ("off", "low", "default", "high")
+
 
 def mask_api_key(api_key: str) -> str:
     """Return a masked representation of an API key safe for logs and summaries.
@@ -198,6 +201,8 @@ class AppConfig(BaseModel):
     chunk_duration_minutes: int = Field(default=60, ge=10, le=180)
     chunk_overlap_seconds: int = Field(default=60, ge=0, le=300)
     request_delay_seconds: int = Field(default=65, ge=0, le=300)
+    phase1_thinking_mode: str = "off"
+    phase2_thinking_mode: str = "default"
 
     @property
     def chunking_config(self) -> ChunkingConfig:
@@ -229,6 +234,18 @@ class AppConfig(BaseModel):
     @classmethod
     def _validate_summary_prompt(cls, value: str) -> str:
         return value if value.strip() else DEFAULT_SUMMARY_PROMPT
+
+    @field_validator("phase1_thinking_mode")
+    @classmethod
+    def _normalize_phase1_thinking(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        return cleaned if cleaned in PHASE1_THINKING_MODES else "off"
+
+    @field_validator("phase2_thinking_mode")
+    @classmethod
+    def _normalize_phase2_thinking(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        return cleaned if cleaned in PHASE2_THINKING_MODES else "default"
 
     def __repr__(self) -> str:
         """Return a safe string representation with the API key masked."""

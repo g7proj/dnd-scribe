@@ -15,6 +15,8 @@ import webview
 
 from src.core.audio_converter import SUPPORTED_AUDIO_EXTENSIONS, AudioConverter
 from src.core.config_manager import (
+    PHASE1_THINKING_MODES,
+    PHASE2_THINKING_MODES,
     SUPPORTED_OUTPUT_LANGUAGES,
     AppConfig,
     CampaignPreset,
@@ -206,6 +208,8 @@ class DesktopBridge:
                 {"id": code, "label": label} for code, label in SUPPORTED_OUTPUT_LANGUAGES
             ],
             "overwrite_existing": self._config.overwrite_existing,
+            "phase1_thinking_mode": self._config.phase1_thinking_mode,
+            "phase2_thinking_mode": self._config.phase2_thinking_mode,
             "chunk_prompt": self._config.chunk_prompt,
             "default_chunk_prompt": DEFAULT_CHUNK_PROMPT,
             "summary_prompt": self._config.summary_prompt,
@@ -340,6 +344,12 @@ class DesktopBridge:
         summary_prompt = (
             raw_summary_prompt if raw_summary_prompt.strip() else DEFAULT_SUMMARY_PROMPT
         )
+        raw_p1_thinking = str(payload.get("phase1_thinking_mode", "off")).strip().lower()
+        phase1_thinking = raw_p1_thinking if raw_p1_thinking in PHASE1_THINKING_MODES else "off"
+        raw_p2_thinking = str(payload.get("phase2_thinking_mode", "default")).strip().lower()
+        phase2_thinking = (
+            raw_p2_thinking if raw_p2_thinking in PHASE2_THINKING_MODES else "default"
+        )
         chunking = _coerce_chunking(payload.get("chunking"), self._config.chunking_config)
         key_changed = cleaned_key != self._config.api_key
 
@@ -349,6 +359,8 @@ class DesktopBridge:
                 "selected_model": cleaned_model,
                 "show_preview_models": show_preview,
                 "output_language": output_language,
+                "phase1_thinking_mode": phase1_thinking,
+                "phase2_thinking_mode": phase2_thinking,
                 "chunk_prompt": chunk_prompt,
                 "summary_prompt": summary_prompt,
                 "enable_chunking": chunking.enabled,
@@ -685,6 +697,8 @@ class DesktopBridge:
                 output_language=self._config.output_language,
                 skip_existing_in_batch=not self._config.overwrite_existing,
                 chunking=self._config.chunking_config,
+                phase1_thinking_mode=self._config.phase1_thinking_mode,
+                phase2_thinking_mode=self._config.phase2_thinking_mode,
                 on_progress=on_progress,
                 cancel_event=self._cancel_event,
             )

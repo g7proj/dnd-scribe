@@ -90,6 +90,11 @@ Open **Settings** -> **Free Tier / Long Audio Chunking**:
    - **Overlap (sec):** `60` — Leads each subsequent chunk with 60 seconds of prior audio for speaker continuity without duplicating dialogue (even across off-topic breaks).
 3. DnD Scribe aligns cuts to natural pauses (`silencedetect`), runs Phase 1 across all chunks with local checkpoints (so daily RPD limits or interruptions resume cleanly), and then executes Phase 2 to produce one unified `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`.
 
+### Thinking Optimization (Cost & Quality)
+In **Settings**, you can independently tune reasoning for each phase:
+- **Phase 1 Thinking (Audio):** Defaults to **Off / Minimal (Save cost)** (`thinking_budget=0` with automatic fallback if a model requires `MINIMAL`/`LOW`), eliminating unnecessary reasoning tokens during pure audio transcription.
+- **Phase 2 Thinking (Summary):** Defaults to **Model Default** (or choose **High Reasoning**, **Low**, or **Off / Minimal**) for the single global summary call.
+
 ### Customizing the 2-Phase Prompts
 1. In **Settings**, expand **Advanced Prompts (2-Phase Pipeline)**.
 2. Customize either prompt independently while keeping `{party_info}` and `{output_language}` placeholders:
