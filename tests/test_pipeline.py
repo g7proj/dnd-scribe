@@ -276,9 +276,17 @@ async def test_pipeline_chunked_map_reduce_and_resume(
         code = 429
         status = "RESOURCE_EXHAUSTED"
 
-    # First run: chunk 1 succeeds, chunk 2 hits daily RPD quota -> checkpoint saved!
+    # First run: chunk 1 succeeds with usage metadata, chunk 2 hits daily RPD quota
     mock_genai_client.models.generate_content.side_effect = [
-        SimpleNamespace(text="**[Denis / Resner]:** Hail, Eldrin!"),
+        SimpleNamespace(
+            text="**[Denis / Resner]:** Hail, Eldrin!",
+            usage_metadata=SimpleNamespace(
+                prompt_token_count=1000,
+                candidates_token_count=200,
+                thoughts_token_count=50,
+                total_token_count=1250,
+            ),
+        ),
         DailyLimitError("Requests per day quota exceeded (RPD)"),
     ]
 
@@ -322,9 +330,23 @@ async def test_pipeline_chunked_map_reduce_and_resume(
         prompt_text = str(contents[-1]) if isinstance(contents, list) else str(contents)
         captured_prompts.append(prompt_text)
         if len(captured_prompts) == 1:
-            return SimpleNamespace(text="**[Zac / Speranza]:** Watch the traps!")
+            return SimpleNamespace(
+                text="**[Zac / Speranza]:** Watch the traps!",
+                usage_metadata=SimpleNamespace(
+                    prompt_token_count=900,
+                    candidates_token_count=180,
+                    thoughts_token_count=20,
+                    total_token_count=1100,
+                ),
+            )
         return SimpleNamespace(
-            text="## 1. Structured Session Summary\n- Met Eldrin and entered vault."
+            text="## 1. Structured Session Summary\n- Met Eldrin and entered vault.",
+            usage_metadata=SimpleNamespace(
+                prompt_token_count=400,
+                candidates_token_count=120,
+                thoughts_token_count=80,
+                total_token_count=600,
+            ),
         )
 
     mock_genai_client.models.generate_content.side_effect = generate_resume
@@ -338,6 +360,10 @@ async def test_pipeline_chunked_map_reduce_and_resume(
     )
 
     assert summary.processed == 1
+    assert summary.usage.prompt_tokens == 2300
+    assert summary.usage.candidates_tokens == 500
+    assert summary.usage.thoughts_tokens == 150
+    assert summary.usage.total_tokens == 2950
     assert len(captured_prompts) == 2  # Chunk 2 + Phase 2 Summary (Chunk 1 skipped via checkpoint!)
     assert "Hail, Eldrin!" in captured_prompts[0]
     assert "Hail, Eldrin!" in captured_prompts[1]
@@ -345,6 +371,7 @@ async def test_pipeline_chunked_map_reduce_and_resume(
     assert list(ckpt_dir.glob("*.json")) == []  # Checkpoint cleaned up on completion
 
     output_text = get_output_markdown_path(sample_audio_file).read_text(encoding="utf-8")
+    assert "total=" not in output_text.lower()
     assert output_text.count("## 1. Structured Session Summary") == 1
     assert output_text.count("## 2. Cleaned Diarized Transcript") == 1
     assert "### Part " not in output_text

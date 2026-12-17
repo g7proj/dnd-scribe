@@ -18,6 +18,7 @@ from src.core.exceptions import (
 from src.core.gemini_client import (
     GeminiClient,
     ModelInfo,
+    TokenUsage,
     UploadedFileInfo,
     filter_transcription_models,
     is_preview_or_dated_model,
@@ -226,8 +227,9 @@ async def test_upload_poll_generate_and_delete(
     assert polled_states == ["PROCESSING", "ACTIVE"]
     assert ready.state == "ACTIVE"
 
-    notes = await client.generate_session_notes("gemini-2.5-pro", ready, "Summarize")
-    assert "Session 1 Notes" in notes
+    notes_result = await client.generate_session_notes("gemini-2.5-pro", ready, "Summarize")
+    assert "Session 1 Notes" in notes_result.text
+    assert notes_result.usage == TokenUsage()
 
     await client.delete_file(ready.name)
     mock_genai_client.files.delete.assert_called_once_with(name="files/abc123")
@@ -309,10 +311,33 @@ async def test_error_mapping_and_secret_redaction(mock_genai_client: MagicMock) 
         )
 
     mock_genai_client.models.generate_content.return_value = SimpleNamespace(
-        text="## 1. Structured Session Summary\n- Unified."
+        text="## 1. Structured Session Summary\n- Unified.",
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=1200,
+            candidates_token_count=300,
+            thoughts_token_count=150,
+            cached_content_token_count=400,
+            total_token_count=1650,
+        ),
     )
     merged = await client.generate_text("gemini-4-hydrogen", "Merge summaries")
-    assert "Unified." in merged
+    assert "Unified." in merged.text
+    assert merged.usage.prompt_tokens == 1200
+    assert merged.usage.candidates_tokens == 300
+    assert merged.usage.thoughts_tokens == 150
+    assert merged.usage.cached_tokens == 400
+    assert merged.usage.total_tokens == 1650
+    assert "cached=400" in merged.usage.format_summary()
+
+    combined = merged.usage + TokenUsage(
+        prompt_tokens=100,
+        candidates_tokens=50,
+        thoughts_tokens=0,
+        cached_tokens=0,
+        total_tokens=150,
+    )
+    assert combined.prompt_tokens == 1300
+    assert combined.total_tokens == 1800
 
 
 async def test_delete_file_swallows_cleanup_errors(mock_genai_client: MagicMock) -> None:

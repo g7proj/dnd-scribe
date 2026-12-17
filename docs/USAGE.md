@@ -68,7 +68,7 @@ As soon as you pick a file or folder, the **Pre-Flight Queue & Token Estimate** 
 - Enable **Overwrite existing `*_notes.md` files in batch folder** if you want to regenerate notes (for example, after switching models or Output Language).
 
 ### Real-Time Execution
-Click **Start Transcription** to run the non-blocking pipeline. Track progress across the 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), cooldown countdown banner (when chunking), and collapsible **Activity Log** (where log lines can be selected directly with the mouse or copied with **Copy**). You can also switch between **Light** and **Dark** appearance themes from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
+Click **Start Transcription** to run the non-blocking pipeline. Track progress across the 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), cooldown countdown banner (when chunking), and collapsible **Activity Log** (where per-chunk, Phase 2, and session-total token counts are logged and log lines can be selected with the mouse or copied with **Copy**). A compact token summary badge also appears in the **Generated Session Notes** header while keeping the `*_notes.md` file itself clean for NotebookLM. You can also switch between **Light** and **Dark** appearance themes from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
 
 ---
 

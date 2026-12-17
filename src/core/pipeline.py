@@ -33,7 +33,7 @@ from src.core.exceptions import (
     PipelineCancelledError,
     RateLimitError,
 )
-from src.core.gemini_client import GeminiClient
+from src.core.gemini_client import GeminiClient, GenerationResult, TokenUsage
 from src.core.prompts import (
     DEFAULT_CHUNK_PROMPT,
     DEFAULT_SUMMARY_PROMPT,
@@ -79,6 +79,7 @@ class ProgressEvent(BaseModel):
     total_files: int = 0
     progress: float = 0.0
     is_error: bool = False
+    usage: TokenUsage | None = None
 
 
 class FileResult(BaseModel):
@@ -88,6 +89,7 @@ class FileResult(BaseModel):
     output_path: Path | None = None
     skipped: bool = False
     error: str | None = None
+    usage: TokenUsage = Field(default_factory=TokenUsage)
 
 
 class BatchSummary(BaseModel):
@@ -98,6 +100,7 @@ class BatchSummary(BaseModel):
     failed: int = 0
     cancelled: bool = False
     results: list[FileResult] = Field(default_factory=list)
+    usage: TokenUsage = Field(default_factory=TokenUsage)
 
 
 class ChunkCheckpointEntry(BaseModel):
@@ -107,6 +110,7 @@ class ChunkCheckpointEntry(BaseModel):
     start_label: str
     end_label: str
     transcript: str
+    usage: TokenUsage = Field(default_factory=TokenUsage)
 
 
 class SessionCheckpoint(BaseModel):
@@ -445,7 +449,7 @@ class TranscriptionPipeline:
         cooldown_seconds: int,
         on_progress: ProgressCallback | None,
         cancel_event: asyncio.Event | None,
-    ) -> str:
+    ) -> GenerationResult:
         remote_file_name: str | None = None
         try:
             self._ensure_not_cancelled(cancel_event)
@@ -551,7 +555,7 @@ class TranscriptionPipeline:
         slice_span: float,
         on_progress: ProgressCallback | None,
         cancel_event: asyncio.Event | None,
-    ) -> tuple[str, list[str], bool]:
+    ) -> tuple[str, list[str], TokenUsage, bool]:
         """Run Phase 1 diarized transcription across all chunks with checkpointing."""
         fingerprint = await asyncio.to_thread(
             _compute_session_fingerprint,
@@ -569,6 +573,7 @@ class TranscriptionPipeline:
 
         previous_tail = ""
         made_api_call = False
+        phase1_usage = TokenUsage()
         work_span = slice_span * 0.58
         per_chunk_span = work_span / max(len(chunks), 1)
 
@@ -594,6 +599,7 @@ class TranscriptionPipeline:
                         progress=chunk_base + per_chunk_span,
                     ),
                 )
+                phase1_usage = phase1_usage + existing.usage
                 if existing.transcript.strip():
                     previous_tail = extract_transcript_tail(existing.transcript)
                 continue
@@ -625,7 +631,7 @@ class TranscriptionPipeline:
                 previous_transcript_tail=previous_tail,
             )
 
-            raw_transcript = await self._transcribe_audio_segment(
+            chunk_result = await self._transcribe_audio_segment(
                 chunk.path,
                 source_path=audio_path,
                 model=model,
@@ -644,13 +650,30 @@ class TranscriptionPipeline:
                 cancel_event=cancel_event,
             )
             made_api_call = True
+            phase1_usage = phase1_usage + chunk_result.usage
+            await self._emit(
+                on_progress,
+                ProgressEvent(
+                    stage=PipelineStage.GENERATING,
+                    message=(
+                        f"Part {chunk.index}/{chunk.total_chunks} tokens: "
+                        f"{chunk_result.usage.format_summary()}"
+                    ),
+                    file_path=audio_path,
+                    file_index=file_index,
+                    total_files=total_files,
+                    progress=chunk_base + per_chunk_span,
+                    usage=chunk_result.usage,
+                ),
+            )
 
-            cleaned_transcript = clean_chunk_transcript(raw_transcript)
+            cleaned_transcript = clean_chunk_transcript(chunk_result.text)
             entry = ChunkCheckpointEntry(
                 index=chunk.index,
                 start_label=start_label,
                 end_label=end_label,
                 transcript=cleaned_transcript,
+                usage=chunk_result.usage,
             )
             checkpoint.entries[chunk.index] = entry
             await asyncio.to_thread(self._save_checkpoint, checkpoint)
@@ -663,7 +686,7 @@ class TranscriptionPipeline:
             entry.transcript for entry in ordered_entries if entry.transcript.strip()
         ]
         del converted_mp3
-        return fingerprint, transcript_blocks, made_api_call
+        return fingerprint, transcript_blocks, phase1_usage, made_api_call
 
     async def process_file(
         self,
@@ -795,7 +818,7 @@ class TranscriptionPipeline:
                             progress=base_progress + slice_span * 0.21,
                         ),
                     )
-                fingerprint, transcript_blocks, made_api_call = (
+                fingerprint, transcript_blocks, phase1_usage, made_api_call = (
                     await self._transcribe_chunks_phase1(
                         audio_path=audio_path,
                         converted_mp3=converted_mp3,
@@ -823,7 +846,7 @@ class TranscriptionPipeline:
                     total_chunks=1,
                     output_language=output_language,
                 )
-                raw_transcript = await self._transcribe_audio_segment(
+                single_result = await self._transcribe_audio_segment(
                     converted_mp3,
                     source_path=audio_path,
                     model=model,
@@ -839,7 +862,22 @@ class TranscriptionPipeline:
                     cancel_event=cancel_event,
                 )
                 made_api_call = True
-                cleaned = clean_chunk_transcript(raw_transcript)
+                phase1_usage = single_result.usage
+                await self._emit(
+                    on_progress,
+                    ProgressEvent(
+                        stage=PipelineStage.GENERATING,
+                        message=(
+                            f"Phase 1 transcript tokens: {phase1_usage.format_summary()}"
+                        ),
+                        file_path=audio_path,
+                        file_index=file_index,
+                        total_files=total_files,
+                        progress=base_progress + slice_span * 0.80,
+                        usage=phase1_usage,
+                    ),
+                )
+                cleaned = clean_chunk_transcript(single_result.text)
                 transcript_blocks = [cleaned] if cleaned else []
 
             # Phase 2: Generate unified global summary from merged transcript
@@ -874,7 +912,7 @@ class TranscriptionPipeline:
                 full_transcript,
                 output_language=output_language,
             )
-            raw_summary = await self._call_with_retry(
+            summary_result = await self._call_with_retry(
                 lambda: self._gemini_client.generate_text(
                     model=model,
                     prompt=summary_prompt,
@@ -888,7 +926,22 @@ class TranscriptionPipeline:
                 on_progress=on_progress,
                 cancel_event=cancel_event,
             )
-            cleaned_summary = clean_summary_markdown(raw_summary)
+            await self._emit(
+                on_progress,
+                ProgressEvent(
+                    stage=PipelineStage.SYNTHESIZING,
+                    message=(
+                        f"Phase 2 summary tokens: {summary_result.usage.format_summary()}"
+                    ),
+                    file_path=audio_path,
+                    file_index=file_index,
+                    total_files=total_files,
+                    progress=base_progress + slice_span * 0.90,
+                    usage=summary_result.usage,
+                ),
+            )
+            total_usage = phase1_usage + summary_result.usage
+            cleaned_summary = clean_summary_markdown(summary_result.text)
             markdown_notes = _assemble_session_markdown(cleaned_summary, transcript_blocks)
             if fingerprint is not None:
                 await asyncio.to_thread(self._delete_checkpoint, fingerprint)
@@ -915,14 +968,22 @@ class TranscriptionPipeline:
                 on_progress,
                 ProgressEvent(
                     stage=PipelineStage.COMPLETED,
-                    message=f"Finished '{audio_path.name}' -> '{output_path.name}'.",
+                    message=(
+                        f"Finished '{audio_path.name}' -> '{output_path.name}' "
+                        f"| Session tokens: {total_usage.format_summary()}"
+                    ),
                     file_path=audio_path,
                     file_index=file_index,
                     total_files=total_files,
                     progress=file_index / max(total_files, 1),
+                    usage=total_usage,
                 ),
             )
-            return FileResult(source_path=audio_path, output_path=output_path)
+            return FileResult(
+                source_path=audio_path,
+                output_path=output_path,
+                usage=total_usage,
+            )
 
     async def run(
         self,
@@ -1019,6 +1080,7 @@ class TranscriptionPipeline:
                     cancel_event=cancel_event,
                 )
                 summary.results.append(result)
+                summary.usage = summary.usage + result.usage
                 if result.skipped:
                     summary.skipped += 1
                 else:

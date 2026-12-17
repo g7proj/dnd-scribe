@@ -6,6 +6,7 @@
     models: [],
     members: [],
     completedOutputs: [],
+    outputUsage: {},
     activePreviewPath: "",
     activePreviewMarkdown: "",
     fileStatuses: {},
@@ -469,6 +470,20 @@
     }
   }
 
+  function formatUsageBadge(usage) {
+    if (!usage || !usage.total_tokens) return "";
+    const parts = [
+      `In: ${Number(usage.prompt_tokens || 0).toLocaleString()}`,
+      `Out: ${Number(usage.candidates_tokens || 0).toLocaleString()}`,
+      `Thoughts: ${Number(usage.thoughts_tokens || 0).toLocaleString()}`,
+    ];
+    if (usage.cached_tokens > 0) {
+      parts.push(`Cached: ${Number(usage.cached_tokens).toLocaleString()}`);
+    }
+    parts.push(`Total: ${Number(usage.total_tokens).toLocaleString()} tokens`);
+    return parts.join(" | ");
+  }
+
   async function loadNotesPreview(pathStr) {
     if (!pathStr) return;
     const res = await window.pywebview.api.read_notes_file(pathStr);
@@ -480,6 +495,9 @@
     state.activePreviewMarkdown = res.content;
     els.notesPreviewCard.classList.remove("hidden");
     els.previewFilePath.textContent = res.path;
+    const usageText = formatUsageBadge(state.outputUsage?.[res.path]);
+    els.previewUsageBadge.textContent = usageText;
+    els.previewUsageBadge.classList.toggle("hidden", !usageText);
     els.markdownPreview.innerHTML = renderSafeMarkdown(res.content);
     renderPreviewTabs();
   }
@@ -589,6 +607,7 @@
       setRunningUI(false);
       const summary = payload.summary;
       state.completedOutputs = payload.completed_outputs || [];
+      state.outputUsage = payload.output_usage || {};
       if (summary.cancelled) {
         showToast("Processing cancelled.");
       } else {
@@ -647,6 +666,7 @@
   function applyStateToUI(cfg) {
     state.config = cfg;
     state.members = cfg.members || [];
+    state.outputUsage = cfg.output_usage || {};
     applyTheme(cfg.theme || "dark");
     populateLanguageSelects(cfg.supported_languages || [], cfg.output_language);
     els.apiKeyInput.value = cfg.api_key || "";
@@ -1076,6 +1096,7 @@
       ["clearLogsBtn", "clear-logs-btn"],
       ["notesPreviewCard", "notes-preview-card"],
       ["previewFilePath", "preview-file-path"],
+      ["previewUsageBadge", "preview-usage-badge"],
       ["copyNotesBtn", "copy-notes-btn"],
       ["openFileBtn", "open-file-btn"],
       ["openFolderBtn", "open-folder-btn"],

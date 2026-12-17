@@ -121,6 +121,7 @@ class DesktopBridge:
         self._cancel_event: asyncio.Event | None = None
         self._is_running: bool = False
         self._completed_outputs: list[str] = []
+        self._output_usage: dict[str, dict[str, Any]] = {}
 
         self._secret_filter = SecretRedactingFilter()
         logging.getLogger().addFilter(self._secret_filter)
@@ -222,6 +223,7 @@ class DesktopBridge:
             ),
             "is_running": self._is_running,
             "completed_outputs": list(self._completed_outputs),
+            "output_usage": dict(self._output_usage),
         }
 
     def _build_filtered_models_payload(
@@ -691,11 +693,17 @@ class DesktopBridge:
                 for r in summary.results
                 if r.output_path is not None and not r.error and r.output_path.exists()
             ]
+            self._output_usage = {
+                str(r.output_path): r.usage.model_dump(mode="json")
+                for r in summary.results
+                if r.output_path is not None and not r.error and r.output_path.exists()
+            }
             self._emit_js(
                 "run_finished",
                 {
                     "summary": summary.model_dump(mode="json"),
                     "completed_outputs": list(self._completed_outputs),
+                    "output_usage": dict(self._output_usage),
                 },
             )
         except (AuthenticationError, RateLimitError) as exc:

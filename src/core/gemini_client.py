@@ -160,6 +160,45 @@ def filter_transcription_models(
     return filtered
 
 
+class TokenUsage(BaseModel):
+    """Token consumption metrics extracted from a Gemini API response."""
+
+    prompt_tokens: int = 0
+    candidates_tokens: int = 0
+    thoughts_tokens: int = 0
+    cached_tokens: int = 0
+    total_tokens: int = 0
+
+    def __add__(self, other: TokenUsage) -> TokenUsage:
+        """Return the element-wise sum of two ``TokenUsage`` records."""
+        return TokenUsage(
+            prompt_tokens=self.prompt_tokens + other.prompt_tokens,
+            candidates_tokens=self.candidates_tokens + other.candidates_tokens,
+            thoughts_tokens=self.thoughts_tokens + other.thoughts_tokens,
+            cached_tokens=self.cached_tokens + other.cached_tokens,
+            total_tokens=self.total_tokens + other.total_tokens,
+        )
+
+    def format_summary(self) -> str:
+        """Format token counts into a concise human-readable log summary."""
+        parts = [
+            f"in={self.prompt_tokens:,}",
+            f"out={self.candidates_tokens:,}",
+            f"thoughts={self.thoughts_tokens:,}",
+        ]
+        if self.cached_tokens > 0:
+            parts.append(f"cached={self.cached_tokens:,}")
+        parts.append(f"total={self.total_tokens:,}")
+        return " | ".join(parts)
+
+
+class GenerationResult(BaseModel):
+    """Generated text response bundled with token usage metadata."""
+
+    text: str
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+
+
 class UploadedFileInfo(BaseModel):
     """Metadata wrapper for a file uploaded to the Gemini Files API."""
 
@@ -181,6 +220,30 @@ def _extract_state_name(file_obj: Any) -> str:
 
 def _normalize_model_id(model_name: str) -> str:
     return model_name.removeprefix("models/")
+
+
+def _safe_nonneg_int(value: Any) -> int:
+    return value if isinstance(value, int) and value >= 0 else 0
+
+
+def _extract_usage_metadata(response: Any) -> TokenUsage:
+    meta = getattr(response, "usage_metadata", None)
+    if meta is None:
+        return TokenUsage()
+    prompt = _safe_nonneg_int(getattr(meta, "prompt_token_count", None))
+    candidates = _safe_nonneg_int(getattr(meta, "candidates_token_count", None))
+    thoughts = _safe_nonneg_int(getattr(meta, "thoughts_token_count", None))
+    cached = _safe_nonneg_int(getattr(meta, "cached_content_token_count", None))
+    total = _safe_nonneg_int(getattr(meta, "total_token_count", None))
+    if total == 0 and (prompt or candidates or thoughts):
+        total = prompt + candidates + thoughts
+    return TokenUsage(
+        prompt_tokens=prompt,
+        candidates_tokens=candidates,
+        thoughts_tokens=thoughts,
+        cached_tokens=cached,
+        total_tokens=total,
+    )
 
 
 class GeminiClient:
@@ -506,7 +569,7 @@ class GeminiClient:
         *,
         context: str,
         empty_message: str,
-    ) -> str:
+    ) -> GenerationResult:
         target_model = _normalize_model_id(model.strip())
         if not target_model:
             raise GeminiServiceError(
@@ -530,14 +593,14 @@ class GeminiClient:
                 f"Model '{target_model}' returned an empty response.",
                 user_message=empty_message,
             )
-        return text
+        return GenerationResult(text=text, usage=_extract_usage_metadata(response))
 
     async def generate_session_notes(
         self,
         model: str,
         uploaded_file: UploadedFileInfo,
         prompt: str,
-    ) -> str:
+    ) -> GenerationResult:
         """Generate structured Markdown notes from an active Gemini file and prompt.
 
         Args:
@@ -546,7 +609,7 @@ class GeminiClient:
             prompt: Rendered prompt text including party roster details.
 
         Returns:
-            Generated Markdown text.
+            ``GenerationResult`` containing generated Markdown and token usage.
 
         Raises:
             GeminiServiceError: If generation fails or returns empty text.
@@ -563,7 +626,7 @@ class GeminiClient:
             empty_message="Gemini returned an empty response for this audio file.",
         )
 
-    async def generate_text(self, model: str, prompt: str) -> str:
+    async def generate_text(self, model: str, prompt: str) -> GenerationResult:
         """Run text-only generation (for example, merging chunk summaries).
 
         Args:
@@ -571,7 +634,7 @@ class GeminiClient:
             prompt: Rendered text prompt.
 
         Returns:
-            Generated Markdown or text response.
+            ``GenerationResult`` containing generated Markdown/text and token usage.
 
         Raises:
             GeminiServiceError: If generation fails or returns empty text.
