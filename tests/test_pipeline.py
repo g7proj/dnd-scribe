@@ -796,3 +796,239 @@ async def test_pipeline_regenerate_summary_preserves_transcript_and_skips_audio(
             party_members=sample_members,
         )
     assert "Cleaned Diarized Transcript" in exc_info.value.user_message
+
+
+async def test_pipeline_paid_tier_pipelines_next_chunk_upload_and_keeps_continuity(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Paid Tier should prefetch Chunk 2 upload/polling during Chunk 1 generation."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    async def fake_split(
+        mp3_path: Path,
+        output_dir: Path,
+        **_kwargs: object,
+    ) -> list[AudioChunk]:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        p1 = output_dir / "part_01.mp3"
+        p2 = output_dir / "part_02.mp3"
+        p1.write_bytes(b"P1")
+        p2.write_bytes(b"P2")
+        return [
+            AudioChunk(
+                index=1,
+                total_chunks=2,
+                path=p1,
+                start_seconds=0.0,
+                content_start_seconds=0.0,
+                end_seconds=3600.0,
+            ),
+            AudioChunk(
+                index=2,
+                total_chunks=2,
+                path=p2,
+                start_seconds=3540.0,
+                content_start_seconds=3600.0,
+                end_seconds=7200.0,
+            ),
+        ]
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    converter.split_mp3_into_chunks = AsyncMock(side_effect=fake_split)
+
+    upload_order: list[str] = []
+    deleted_names: list[str] = []
+    chunk2_uploaded = False
+
+    def fake_upload(*, file: str) -> SimpleNamespace:
+        nonlocal chunk2_uploaded
+        name = "files/chunk1" if file.endswith("part_01.mp3") else "files/chunk2"
+        upload_order.append(f"upload:{name}")
+        if name == "files/chunk2":
+            chunk2_uploaded = True
+        return SimpleNamespace(
+            name=name,
+            state=SimpleNamespace(name="ACTIVE"),
+            mime_type="audio/mpeg",
+        )
+
+    def fake_get(*, name: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            name=name,
+            state=SimpleNamespace(name="ACTIVE"),
+            mime_type="audio/mpeg",
+        )
+
+    def fake_delete(*, name: str) -> None:
+        deleted_names.append(name)
+
+    captured_prompts: list[str] = []
+
+    def fake_generate(*, model: str, contents: object, **_kwargs: object) -> SimpleNamespace:
+        del model
+        prompt_text = str(contents[-1]) if isinstance(contents, list) else str(contents)
+        captured_prompts.append(prompt_text)
+        if len(captured_prompts) == 1:
+            upload_order.append("generate:chunk1")
+            return SimpleNamespace(text="**[Denis / Resner]:** Follow the lantern!")
+        if len(captured_prompts) == 2:
+            upload_order.append("generate:chunk2")
+            return SimpleNamespace(text="**[Zac / Speranza]:** Found the vault door.")
+        return SimpleNamespace(text="## 1. Structured Session Summary\n- Pipelined session.")
+
+    mock_genai_client.files.upload.side_effect = fake_upload
+    mock_genai_client.files.get.side_effect = fake_get
+    mock_genai_client.files.delete.side_effect = fake_delete
+    mock_genai_client.models.generate_content.side_effect = fake_generate
+
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(
+        gemini_client=gemini,
+        audio_converter=converter,
+        checkpoint_dir=tmp_path / "ckpts_pipe",
+    )
+    paid_cfg = ChunkingConfig(
+        enabled=True,
+        is_free_tier=False,
+        chunk_duration_minutes=60,
+        overlap_seconds=60,
+        request_delay_seconds=65,
+    )
+
+    events: list[ProgressEvent] = []
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        party_members=sample_members,
+        chunking=paid_cfg,
+        on_progress=events.append,
+    )
+
+    assert summary.processed == 1
+    assert chunk2_uploaded is True
+    assert "Follow the lantern!" in captured_prompts[1]
+    assert set(deleted_names) == {"files/chunk1", "files/chunk2"}
+    assert any("pre-uploaded Paid Tier audio for Part 2/2" in e.message for e in events)
+
+
+async def test_pipeline_paid_tier_cleans_up_prefetched_file_on_chunk1_error(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """If Chunk 1 fails after Chunk 2 was prefetched, both remote files must be deleted."""
+    converter = MagicMock(spec=AudioConverter)
+
+    async def fake_convert(input_path: Path, output_dir: Path) -> Path:
+        out = output_dir / f"{input_path.stem}_converted.mp3"
+        out.write_bytes(b"MP3")
+        return out
+
+    async def fake_split(
+        mp3_path: Path,
+        output_dir: Path,
+        **_kwargs: object,
+    ) -> list[AudioChunk]:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        p1 = output_dir / "part_01.mp3"
+        p2 = output_dir / "part_02.mp3"
+        p1.write_bytes(b"P1")
+        p2.write_bytes(b"P2")
+        return [
+            AudioChunk(
+                index=1,
+                total_chunks=2,
+                path=p1,
+                start_seconds=0.0,
+                content_start_seconds=0.0,
+                end_seconds=3600.0,
+            ),
+            AudioChunk(
+                index=2,
+                total_chunks=2,
+                path=p2,
+                start_seconds=3540.0,
+                content_start_seconds=3600.0,
+                end_seconds=7200.0,
+            ),
+        ]
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    converter.split_mp3_into_chunks = AsyncMock(side_effect=fake_split)
+
+    import threading
+
+    chunk2_ready = threading.Event()
+    deleted_names: list[str] = []
+
+    def fake_upload(*, file: str) -> SimpleNamespace:
+        name = "files/chunk1" if file.endswith("part_01.mp3") else "files/chunk2"
+        return SimpleNamespace(
+            name=name,
+            state=SimpleNamespace(name="ACTIVE"),
+            mime_type="audio/mpeg",
+        )
+
+    def fake_get(*, name: str) -> SimpleNamespace:
+        if name == "files/chunk2":
+            chunk2_ready.set()
+        return SimpleNamespace(
+            name=name,
+            state=SimpleNamespace(name="ACTIVE"),
+            mime_type="audio/mpeg",
+        )
+
+    def fake_delete(*, name: str) -> None:
+        deleted_names.append(name)
+
+    def fake_generate(*, model: str, contents: object, **_kwargs: object) -> SimpleNamespace:
+        del model, contents
+        chunk2_ready.wait(timeout=2.0)
+        raise RuntimeError("Chunk 1 generation exploded")
+
+    mock_genai_client.files.upload.side_effect = fake_upload
+    mock_genai_client.files.get.side_effect = fake_get
+    mock_genai_client.files.delete.side_effect = fake_delete
+    mock_genai_client.models.generate_content.side_effect = fake_generate
+
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(
+        gemini_client=gemini,
+        audio_converter=converter,
+        checkpoint_dir=tmp_path / "ckpts_pipe_err",
+    )
+    paid_cfg = ChunkingConfig(
+        enabled=True,
+        is_free_tier=False,
+        chunk_duration_minutes=60,
+        overlap_seconds=60,
+        request_delay_seconds=65,
+    )
+
+    summary = await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        party_members=sample_members,
+        chunking=paid_cfg,
+    )
+
+    assert summary.failed == 1
+    assert chunk2_ready.is_set()
+    assert set(deleted_names) == {"files/chunk1", "files/chunk2"}

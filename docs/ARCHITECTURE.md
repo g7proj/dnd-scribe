@@ -112,7 +112,7 @@ DnD Scribe processes every recording in two distinct phases:
    - `_assemble_session_markdown()` writes atomically (`_write_text_atomically`) with exactly one `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`, then deletes the checkpoint. `TranscriptionPipeline.regenerate_summary()` re-runs only this Phase 2 call on existing `*_notes.md` files via `extract_transcript_from_notes()` without touching `ffmpeg` or uploading audio.
 3. **API Tier Pacing & Retries:**
    - **Free Tier (`is_free_tier=True`):** `TranscriptionPipeline` waits `effective_request_delay_seconds` (`65s` default) between chunks, before Phase 2, and between batch files.
-   - **Paid Tier (`is_free_tier=False`):** `effective_request_delay_seconds` resolves to `0`, running chunks and batch files back-to-back while preserving automatic backoff retries for unexpected `429` or `503` errors.
+   - **Paid Tier (`is_free_tier=False`):** `effective_request_delay_seconds` resolves to `0`, running chunks and batch files back-to-back while preserving automatic backoff retries for unexpected `429` or `503` errors. During Phase 1 multi-chunk transcription, `_transcribe_chunks_phase1()` also pipelines `_upload_and_wait_segment()` for the next uncheckpointed chunk in a background `asyncio.Task` while the current chunk generates, preserving `previous_transcript_tail` continuity and guaranteeing remote cleanup of both active and prefetched uploads inside `finally` blocks.
 
 ---
 

@@ -84,7 +84,7 @@ Click **Start Transcription** to run the non-blocking pipeline. Track progress a
 Open **Settings** -> **Free Tier / Long Audio Chunking**:
 1. Choose your **API Plan**:
    - **Free Tier:** Enables the configurable **Cooldown (sec)** (default `65s`) between chunks, before Phase 2 summary generation, and between batch files so rolling 1-minute TPM/RPM windows reset cleanly. Note the in-app **Privacy Notice**: under Google's Free Tier terms, uploaded audio and prompts may be used by Google to train models.
-   - **Paid Tier:** Disables the inter-chunk cooldown (`0s`, chunks run back-to-back) while still keeping automatic backoff retries for unexpected `429` or `503` responses. According to Google's API terms, Paid Tier prompts and audio are not used to train models.
+   - **Paid Tier:** Disables the inter-chunk cooldown (`0s`, chunks run back-to-back), pipelines upload + processing polling for the next chunk in the background while Gemini transcribes the current chunk (preserving full overlap continuity), and still keeps automatic backoff retries for unexpected `429` or `503` responses. According to Google's API terms, Paid Tier prompts and audio are not used to train models.
 2. Keep **Split long audio into chunks** enabled (default on all plans):
    - **Why keep 60-minute chunking on Paid Tier?** Splitting multi-hour sessions into `60`-minute silence-aligned segments prevents context compression and hallucinations, improving speaker diarization accuracy even when rate limits are not a concern.
    - **Chunk (min):** `60` — Recordings shorter than this run Phase 1 in a single pass.

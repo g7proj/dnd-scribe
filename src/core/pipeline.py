@@ -34,7 +34,12 @@ from src.core.exceptions import (
     PipelineCancelledError,
     RateLimitError,
 )
-from src.core.gemini_client import GeminiClient, GenerationResult, TokenUsage
+from src.core.gemini_client import (
+    GeminiClient,
+    GenerationResult,
+    TokenUsage,
+    UploadedFileInfo,
+)
 from src.core.prompts import (
     DEFAULT_CHUNK_PROMPT,
     DEFAULT_SUMMARY_PROMPT,
@@ -460,6 +465,72 @@ class TranscriptionPipeline:
                     cancel_event=cancel_event,
                 )
 
+    async def _upload_and_wait_segment(
+        self,
+        segment_path: Path,
+        *,
+        source_path: Path,
+        label: str,
+        file_index: int,
+        total_files: int,
+        progress_base: float,
+        progress_span: float,
+        max_rate_limit_retries: int,
+        cooldown_seconds: int,
+        on_progress: ProgressCallback | None,
+        cancel_event: asyncio.Event | None,
+        emit_progress: bool = True,
+    ) -> UploadedFileInfo:
+        """Upload an audio segment and poll until ``ACTIVE`` with cleanup on failure."""
+        self._ensure_not_cancelled(cancel_event)
+        if emit_progress:
+            await self._emit(
+                on_progress,
+                ProgressEvent(
+                    stage=PipelineStage.UPLOADING,
+                    message=f"Uploading {label} to Gemini Files API...",
+                    file_path=source_path,
+                    file_index=file_index,
+                    total_files=total_files,
+                    progress=progress_base + progress_span * 0.25,
+                ),
+            )
+        uploaded_file = await self._call_with_retry(
+            lambda: self._gemini_client.upload_audio(segment_path),
+            max_retries=max_rate_limit_retries,
+            cooldown_seconds=cooldown_seconds,
+            audio_path=source_path,
+            file_index=file_index,
+            total_files=total_files,
+            progress=progress_base + progress_span * 0.25,
+            on_progress=on_progress if emit_progress else None,
+            cancel_event=cancel_event,
+        )
+        remote_file_name = uploaded_file.name
+
+        try:
+            self._ensure_not_cancelled(cancel_event)
+            if emit_progress:
+                await self._emit(
+                    on_progress,
+                    ProgressEvent(
+                        stage=PipelineStage.POLLING,
+                        message=f"Waiting for Gemini to process {label}...",
+                        file_path=source_path,
+                        file_index=file_index,
+                        total_files=total_files,
+                        progress=progress_base + progress_span * 0.50,
+                    ),
+                )
+            return await self._gemini_client.wait_until_active(
+                remote_file_name,
+                cancel_event=cancel_event,
+            )
+        except BaseException:
+            if remote_file_name:
+                await asyncio.shield(self._gemini_client.delete_file(remote_file_name))
+            raise
+
     async def _transcribe_audio_segment(
         self,
         segment_path: Path,
@@ -475,54 +546,35 @@ class TranscriptionPipeline:
         max_rate_limit_retries: int,
         cooldown_seconds: int,
         thinking_mode: str = "off",
+        preloaded_file: UploadedFileInfo | None = None,
+        on_before_generate: Callable[[], None] | None = None,
         on_progress: ProgressCallback | None,
         cancel_event: asyncio.Event | None,
     ) -> GenerationResult:
-        remote_file_name: str | None = None
+        remote_file_name: str | None = preloaded_file.name if preloaded_file else None
         try:
-            self._ensure_not_cancelled(cancel_event)
-            await self._emit(
-                on_progress,
-                ProgressEvent(
-                    stage=PipelineStage.UPLOADING,
-                    message=f"Uploading {label} to Gemini Files API...",
-                    file_path=source_path,
+            if preloaded_file is not None:
+                active_file = preloaded_file
+            else:
+                active_file = await self._upload_and_wait_segment(
+                    segment_path,
+                    source_path=source_path,
+                    label=label,
                     file_index=file_index,
                     total_files=total_files,
-                    progress=progress_base + progress_span * 0.25,
-                ),
-            )
-            uploaded_file = await self._call_with_retry(
-                lambda: self._gemini_client.upload_audio(segment_path),
-                max_retries=max_rate_limit_retries,
-                cooldown_seconds=cooldown_seconds,
-                audio_path=source_path,
-                file_index=file_index,
-                total_files=total_files,
-                progress=progress_base + progress_span * 0.25,
-                on_progress=on_progress,
-                cancel_event=cancel_event,
-            )
-            remote_file_name = uploaded_file.name
+                    progress_base=progress_base,
+                    progress_span=progress_span,
+                    max_rate_limit_retries=max_rate_limit_retries,
+                    cooldown_seconds=cooldown_seconds,
+                    on_progress=on_progress,
+                    cancel_event=cancel_event,
+                    emit_progress=True,
+                )
+                remote_file_name = active_file.name
 
             self._ensure_not_cancelled(cancel_event)
-            await self._emit(
-                on_progress,
-                ProgressEvent(
-                    stage=PipelineStage.POLLING,
-                    message=f"Waiting for Gemini to process {label}...",
-                    file_path=source_path,
-                    file_index=file_index,
-                    total_files=total_files,
-                    progress=progress_base + progress_span * 0.50,
-                ),
-            )
-            active_file = await self._gemini_client.wait_until_active(
-                remote_file_name,
-                cancel_event=cancel_event,
-            )
-
-            self._ensure_not_cancelled(cancel_event)
+            if on_before_generate is not None:
+                on_before_generate()
             await self._emit(
                 on_progress,
                 ProgressEvent(
@@ -609,112 +661,198 @@ class TranscriptionPipeline:
         phase1_usage = TokenUsage()
         work_span = slice_span * 0.58
         per_chunk_span = work_span / max(len(chunks), 1)
+        prefetch_task: asyncio.Task[UploadedFileInfo] | None = None
+        prefetch_chunk_index: int | None = None
 
-        for chunk in chunks:
-            self._ensure_not_cancelled(cancel_event)
-            start_label = format_timestamp(chunk.content_start_seconds)
-            end_label = format_timestamp(chunk.end_seconds)
-            chunk_base = base_progress + slice_span * 0.22 + (chunk.index - 1) * per_chunk_span
+        try:
+            for chunk in chunks:
+                self._ensure_not_cancelled(cancel_event)
+                start_label = format_timestamp(chunk.content_start_seconds)
+                end_label = format_timestamp(chunk.end_seconds)
+                chunk_base = (
+                    base_progress + slice_span * 0.22 + (chunk.index - 1) * per_chunk_span
+                )
 
-            existing = checkpoint.entries.get(chunk.index)
-            if existing is not None:
+                existing = checkpoint.entries.get(chunk.index)
+                if existing is not None:
+                    await self._emit(
+                        on_progress,
+                        ProgressEvent(
+                            stage=PipelineStage.SKIPPED,
+                            message=(
+                                f"Resuming from checkpoint: skipping Part "
+                                f"{chunk.index}/{chunk.total_chunks} ({start_label} - {end_label})."
+                            ),
+                            file_path=audio_path,
+                            file_index=file_index,
+                            total_files=total_files,
+                            progress=chunk_base + per_chunk_span,
+                        ),
+                    )
+                    phase1_usage = phase1_usage + existing.usage
+                    if existing.transcript.strip():
+                        previous_tail = extract_transcript_tail(existing.transcript)
+                    continue
+
+                if made_api_call and effective_delay > 0:
+                    await self._wait_with_countdown(
+                        effective_delay,
+                        reason=(
+                            f"Cooling down before Part {chunk.index}/{chunk.total_chunks} "
+                            "to respect Free Tier limits"
+                        ),
+                        audio_path=audio_path,
+                        file_index=file_index,
+                        total_files=total_files,
+                        progress=chunk_base,
+                        on_progress=on_progress,
+                        cancel_event=cancel_event,
+                    )
+
+                preloaded_file: UploadedFileInfo | None = None
+                if prefetch_task is not None and prefetch_chunk_index == chunk.index:
+                    task_to_await = prefetch_task
+                    prefetch_task = None
+                    prefetch_chunk_index = None
+                    preloaded_file = await task_to_await
+                    await self._emit(
+                        on_progress,
+                        ProgressEvent(
+                            stage=PipelineStage.POLLING,
+                            message=(
+                                f"Using pre-uploaded Paid Tier audio for Part "
+                                f"{chunk.index}/{chunk.total_chunks}."
+                            ),
+                            file_path=audio_path,
+                            file_index=file_index,
+                            total_files=total_files,
+                            progress=chunk_base + per_chunk_span * 0.50,
+                        ),
+                    )
+
+                next_chunk = next(
+                    (
+                        c
+                        for c in chunks
+                        if c.index > chunk.index and c.index not in checkpoint.entries
+                    ),
+                    None,
+                )
+
+                def _start_next_prefetch(
+                    candidate: AudioChunk | None = next_chunk,
+                    current_span: float = per_chunk_span,
+                    current_base: float = chunk_base,
+                ) -> None:
+                    nonlocal prefetch_task, prefetch_chunk_index
+                    if (
+                        chunking.is_free_tier
+                        or candidate is None
+                        or prefetch_task is not None
+                    ):
+                        return
+                    next_start = format_timestamp(candidate.content_start_seconds)
+                    next_end = format_timestamp(candidate.end_seconds)
+                    next_label = (
+                        f"'{audio_path.name}' Part {candidate.index}/{candidate.total_chunks} "
+                        f"({next_start} - {next_end})"
+                    )
+                    prefetch_chunk_index = candidate.index
+                    prefetch_task = asyncio.create_task(
+                        self._upload_and_wait_segment(
+                            candidate.path,
+                            source_path=audio_path,
+                            label=next_label,
+                            file_index=file_index,
+                            total_files=total_files,
+                            progress_base=current_base + current_span,
+                            progress_span=current_span,
+                            max_rate_limit_retries=chunking.max_rate_limit_retries,
+                            cooldown_seconds=retry_cooldown,
+                            on_progress=on_progress,
+                            cancel_event=cancel_event,
+                            emit_progress=False,
+                        )
+                    )
+
+                chunk_prompt = render_chunk_prompt(
+                    chunk_prompt_template,
+                    party_members,
+                    chunk_index=chunk.index,
+                    total_chunks=chunk.total_chunks,
+                    overlap_seconds=chunking.overlap_seconds,
+                    start_label=start_label,
+                    end_label=end_label,
+                    output_language=output_language,
+                    campaign_glossary=campaign_glossary,
+                    previous_transcript_tail=previous_tail,
+                )
+
+                chunk_result = await self._transcribe_audio_segment(
+                    chunk.path,
+                    source_path=audio_path,
+                    model=model,
+                    prompt=chunk_prompt,
+                    label=(
+                        f"'{audio_path.name}' Part {chunk.index}/{chunk.total_chunks} "
+                        f"({start_label} - {end_label})"
+                    ),
+                    file_index=file_index,
+                    total_files=total_files,
+                    progress_base=chunk_base,
+                    progress_span=per_chunk_span,
+                    max_rate_limit_retries=chunking.max_rate_limit_retries,
+                    cooldown_seconds=retry_cooldown,
+                    thinking_mode=thinking_mode,
+                    preloaded_file=preloaded_file,
+                    on_before_generate=(
+                        _start_next_prefetch
+                        if (not chunking.is_free_tier and next_chunk is not None)
+                        else None
+                    ),
+                    on_progress=on_progress,
+                    cancel_event=cancel_event,
+                )
+                made_api_call = True
+                phase1_usage = phase1_usage + chunk_result.usage
                 await self._emit(
                     on_progress,
                     ProgressEvent(
-                        stage=PipelineStage.SKIPPED,
+                        stage=PipelineStage.GENERATING,
                         message=(
-                            f"Resuming from checkpoint: skipping Part "
-                            f"{chunk.index}/{chunk.total_chunks} ({start_label} - {end_label})."
+                            f"Part {chunk.index}/{chunk.total_chunks} tokens: "
+                            f"{chunk_result.usage.format_summary()}"
                         ),
                         file_path=audio_path,
                         file_index=file_index,
                         total_files=total_files,
                         progress=chunk_base + per_chunk_span,
+                        usage=chunk_result.usage,
                     ),
                 )
-                phase1_usage = phase1_usage + existing.usage
-                if existing.transcript.strip():
-                    previous_tail = extract_transcript_tail(existing.transcript)
-                continue
 
-            if made_api_call and effective_delay > 0:
-                await self._wait_with_countdown(
-                    effective_delay,
-                    reason=(
-                        f"Cooling down before Part {chunk.index}/{chunk.total_chunks} "
-                        "to respect Free Tier limits"
-                    ),
-                    audio_path=audio_path,
-                    file_index=file_index,
-                    total_files=total_files,
-                    progress=chunk_base,
-                    on_progress=on_progress,
-                    cancel_event=cancel_event,
-                )
-
-            chunk_prompt = render_chunk_prompt(
-                chunk_prompt_template,
-                party_members,
-                chunk_index=chunk.index,
-                total_chunks=chunk.total_chunks,
-                overlap_seconds=chunking.overlap_seconds,
-                start_label=start_label,
-                end_label=end_label,
-                output_language=output_language,
-                campaign_glossary=campaign_glossary,
-                previous_transcript_tail=previous_tail,
-            )
-
-            chunk_result = await self._transcribe_audio_segment(
-                chunk.path,
-                source_path=audio_path,
-                model=model,
-                prompt=chunk_prompt,
-                label=(
-                    f"'{audio_path.name}' Part {chunk.index}/{chunk.total_chunks} "
-                    f"({start_label} - {end_label})"
-                ),
-                file_index=file_index,
-                total_files=total_files,
-                progress_base=chunk_base,
-                progress_span=per_chunk_span,
-                max_rate_limit_retries=chunking.max_rate_limit_retries,
-                cooldown_seconds=retry_cooldown,
-                thinking_mode=thinking_mode,
-                on_progress=on_progress,
-                cancel_event=cancel_event,
-            )
-            made_api_call = True
-            phase1_usage = phase1_usage + chunk_result.usage
-            await self._emit(
-                on_progress,
-                ProgressEvent(
-                    stage=PipelineStage.GENERATING,
-                    message=(
-                        f"Part {chunk.index}/{chunk.total_chunks} tokens: "
-                        f"{chunk_result.usage.format_summary()}"
-                    ),
-                    file_path=audio_path,
-                    file_index=file_index,
-                    total_files=total_files,
-                    progress=chunk_base + per_chunk_span,
+                cleaned_transcript = clean_chunk_transcript(chunk_result.text)
+                entry = ChunkCheckpointEntry(
+                    index=chunk.index,
+                    start_label=start_label,
+                    end_label=end_label,
+                    transcript=cleaned_transcript,
                     usage=chunk_result.usage,
-                ),
-            )
+                )
+                checkpoint.entries[chunk.index] = entry
+                await asyncio.to_thread(self._save_checkpoint, checkpoint)
 
-            cleaned_transcript = clean_chunk_transcript(chunk_result.text)
-            entry = ChunkCheckpointEntry(
-                index=chunk.index,
-                start_label=start_label,
-                end_label=end_label,
-                transcript=cleaned_transcript,
-                usage=chunk_result.usage,
-            )
-            checkpoint.entries[chunk.index] = entry
-            await asyncio.to_thread(self._save_checkpoint, checkpoint)
-
-            if cleaned_transcript:
-                previous_tail = extract_transcript_tail(cleaned_transcript)
+                if cleaned_transcript:
+                    previous_tail = extract_transcript_tail(cleaned_transcript)
+        finally:
+            if prefetch_task is not None:
+                if not prefetch_task.done():
+                    prefetch_task.cancel()
+                prefetched: UploadedFileInfo | None = None
+                with contextlib.suppress(BaseException):
+                    prefetched = await prefetch_task
+                if prefetched is not None and prefetched.name:
+                    await asyncio.shield(self._gemini_client.delete_file(prefetched.name))
 
         ordered_entries = [checkpoint.entries[i] for i in sorted(checkpoint.entries)]
         transcript_blocks = [
