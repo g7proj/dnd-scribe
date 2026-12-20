@@ -39,6 +39,7 @@ dnd-scribe/
 │   │   ├── config_manager.py      # Pydantic schemas & platformdirs persistence
 │   │   ├── exceptions.py          # Domain errors (Auth, Quota, Audio, Pipeline)
 │   │   ├── gemini_client.py       # google-genai wrapper (models, files, generate)
+│   │   ├── notes_tools.py         # Notes splitting, atomic Find & Replace, glossary extraction
 │   │   ├── os_utils.py            # Cross-platform open file / reveal folder helpers
 │   │   ├── pipeline.py            # Single-file, chunked, & batch async processing engine
 │   │   ├── preflight.py           # Pre-flight queue & live Gemini API token estimator
@@ -57,6 +58,7 @@ dnd-scribe/
 │   ├── test_audio_converter.py
 │   ├── test_config_manager.py
 │   ├── test_gemini_client.py
+│   ├── test_notes_tools.py
 │   ├── test_os_utils.py
 │   ├── test_pipeline.py
 │   ├── test_preflight.py
@@ -170,4 +172,4 @@ All `src/core/` modules and `src/ui/bridge.py` are covered by `pytest` unit test
 
 - **Runtime Entrypoint:** `src/main.py` configures logging and calls `run_desktop_app()` in `src/ui/app.py`, which binds `DesktopBridge` to a `pywebview` window (`http_server=True`) serving `src/ui/web/index.html`.
 - **PyInstaller Packaging:** Package `src/ui/web/` assets (`--add-data`, which also bundles `src/ui/web/locales/` when present) and `--collect-all imageio_ffmpeg` on the target OS to produce standalone Windows (`.exe`) and macOS (`.app`) binaries.
-- **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening and fail-safe desktop notifications (`send_desktop_notification()`, passing text via environment variables or `argv` with zero third-party dependencies), `QUALITY_PRESETS` defines `"balanced"`, `"free_tier"`, and `"max_quality"` profiles in `src/core/config_manager.py`, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.
+- **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening and fail-safe desktop notifications (`send_desktop_notification()`, passing text via environment variables or `argv` with zero third-party dependencies), `src/core/notes_tools.py` provides Markdown section splitting (`split_notes_sections()`), literal atomic Find & Replace (`replace_in_notes_file()`), and offline entity extraction (`extract_glossary_suggestions()` / `merge_glossary_terms()`), `QUALITY_PRESETS` defines `"balanced"`, `"free_tier"`, and `"max_quality"` profiles in `src/core/config_manager.py`, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.

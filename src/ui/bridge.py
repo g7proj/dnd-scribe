@@ -28,6 +28,12 @@ from src.core.config_manager import (
 )
 from src.core.exceptions import AuthenticationError, DnDScribeError, RateLimitError
 from src.core.gemini_client import GeminiClient, ModelInfo, filter_transcription_models
+from src.core.notes_tools import (
+    extract_glossary_suggestions,
+    merge_glossary_terms,
+    replace_in_notes_file,
+    split_notes_sections,
+)
 from src.core.os_utils import (
     open_path_in_default_app,
     reveal_in_file_manager,
@@ -997,7 +1003,7 @@ class DesktopBridge:
         await self._execute_background_task(_worker)
 
     def read_notes_file(self, path_str: str) -> dict[str, Any]:
-        """Read UTF-8 Markdown content from a generated ``*_notes.md`` file."""
+        """Read UTF-8 Markdown content, split sections, and suggest glossary terms."""
         target = Path(path_str)
         if not target.is_file():
             return {"ok": False, "error": f"Notes file not found: {target.name}"}
@@ -1005,12 +1011,77 @@ class DesktopBridge:
             content = target.read_text(encoding="utf-8")
         except OSError as exc:
             return {"ok": False, "error": f"Unable to read '{target.name}': {exc}"}
+        sections = split_notes_sections(content)
+        suggestions = extract_glossary_suggestions(
+            sections.summary_markdown,
+            self._config_manager.get_active_glossary(self._config),
+            self._config_manager.get_active_members(self._config),
+        )
         return {
             "ok": True,
             "path": str(target),
             "file_name": target.name,
             "content": content,
+            "summary_markdown": sections.summary_markdown,
+            "transcript_markdown": sections.transcript_markdown,
+            "glossary_suggestions": suggestions,
         }
+
+    def replace_in_notes(
+        self,
+        notes_path_str: str,
+        find_text: str,
+        replace_text: str,
+        case_sensitive: bool = False,
+        whole_word: bool = False,
+    ) -> dict[str, Any]:
+        """Apply literal atomic Find & Replace to an existing ``*_notes.md`` file."""
+        if self._is_running:
+            return {
+                "ok": False,
+                "error": "Cannot edit notes while a transcription is in progress.",
+            }
+        target = Path(notes_path_str)
+        try:
+            result = replace_in_notes_file(
+                target,
+                find_text,
+                replace_text,
+                case_sensitive=bool(case_sensitive),
+                whole_word=bool(whole_word),
+            )
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+
+        suggestions = extract_glossary_suggestions(
+            result.sections.summary_markdown,
+            self._config_manager.get_active_glossary(self._config),
+            self._config_manager.get_active_members(self._config),
+        )
+        return {
+            "ok": True,
+            "path": str(target),
+            "replacements": result.replacements,
+            "content": result.content,
+            "summary_markdown": result.sections.summary_markdown,
+            "transcript_markdown": result.sections.transcript_markdown,
+            "glossary_suggestions": suggestions,
+        }
+
+    def add_glossary_terms(self, terms: list[str]) -> dict[str, Any]:
+        """Merge selected candidate terms into the active campaign glossary."""
+        current = self._config_manager.get_active_glossary(self._config)
+        merged = merge_glossary_terms(current, terms)
+        updated = self._update_active_preset(
+            self._config.model_copy(update={"working_glossary": merged}),
+            glossary=merged,
+        )
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {"ok": True, "glossary": merged}
 
     def open_file(self, path_str: str) -> dict[str, Any]:
         """Open a generated file using the operating system's default viewer."""

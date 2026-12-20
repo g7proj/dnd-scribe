@@ -290,3 +290,63 @@ def test_bridge_ui_language_notifications_and_quality_presets(
         assert "Transcription Complete" in notifications[1][0]
     finally:
         bridge.shutdown()
+
+
+def test_bridge_notes_tools_and_glossary_enrichment(
+    tmp_path: Path,
+    tmp_config_dir: Path,
+) -> None:
+    """Bridge should split notes, guard/apply atomic Find & Replace, and merge glossary."""
+    bridge = DesktopBridge(
+        config_manager=ConfigManager(config_dir=tmp_config_dir),
+        audio_converter=MagicMock(spec=AudioConverter),
+        gemini_client_factory=lambda _: MagicMock(spec=GeminiClient),
+    )
+    try:
+        bridge.get_initial_state()
+        bridge.save_preset(
+            "Ravenloft",
+            [{"player_name": "Denis", "character_name": "Resner", "is_dm": False}],
+            "Osgel",
+        )
+        notes_file = tmp_path / "session_notes.md"
+        notes_file.write_text(
+            "## 1. Structured Session Summary\n\n"
+            "### NPCs Encountered\n"
+            "- **Maddam Eva:** Fortune teller.\n"
+            "- **Osgel:** Known ally.\n"
+            "- **Resner:** Party member.\n\n"
+            "## 2. Cleaned Diarized Transcript\n\n"
+            "**[DM]:** Maddam Eva speaks.",
+            encoding="utf-8",
+        )
+
+        read_res = bridge.read_notes_file(str(notes_file))
+        assert read_res["ok"] is True
+        assert "### NPCs Encountered" in read_res["summary_markdown"]
+        assert read_res["transcript_markdown"] == "**[DM]:** Maddam Eva speaks."
+        assert read_res["glossary_suggestions"] == ["Maddam Eva"]
+
+        # Running guard rejects edits during active transcription
+        bridge._is_running = True
+        blocked = bridge.replace_in_notes(str(notes_file), "Maddam", "Madam")
+        assert blocked["ok"] is False
+        bridge._is_running = False
+
+        # Atomic Find & Replace refreshes content, sections, and suggestions
+        replaced = bridge.replace_in_notes(str(notes_file), "Maddam", "Madam")
+        assert replaced["ok"] is True
+        assert replaced["replacements"] == 2
+        assert replaced["glossary_suggestions"] == ["Madam Eva"]
+        assert "Madam Eva" in replaced["transcript_markdown"]
+
+        # Add glossary term merges into working glossary AND active preset
+        added = bridge.add_glossary_terms(["Madam Eva", "osgel", "Barovia"])
+        assert added == {"ok": True, "glossary": "Osgel, Madam Eva, Barovia"}
+        assert bridge.get_initial_state()["glossary"] == "Osgel, Madam Eva, Barovia"
+
+        # Now suggestions should exclude the newly added term
+        refreshed = bridge.read_notes_file(str(notes_file))
+        assert refreshed["glossary_suggestions"] == []
+    finally:
+        bridge.shutdown()

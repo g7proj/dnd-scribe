@@ -123,6 +123,9 @@ Once transcription finishes, the **Generated Session Notes** card displays your 
 
 The generated `<stem>_notes.md` file is standard, portable Markdown containing only your structured summary and cleaned diarized transcript (free of token telemetry or app metadata), so it works smoothly with any note-taking app, wiki, chat tool, or knowledge base.
 
+> [!NOTE]
+> Backend notes utilities (summary/transcript section splitting, literal atomic Find & Replace for mis-transcribed names, and offline NPC/location glossary suggestions) are now available in `DesktopBridge`; their dedicated UI tabs, Quick Fix bar, and suggestion chips are wired in Milestone 6.
+
 ---
 
 ## 7. Troubleshooting

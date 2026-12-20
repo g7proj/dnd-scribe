@@ -12,10 +12,11 @@ _LEADING_TRANSCRIPT_HEADING_PATTERN = re.compile(
     r"^\s*#{1,3}\s+(?:\d+\.\s*)?.*transcript.*\n*",
     re.IGNORECASE,
 )
-_TRANSCRIPT_HEADING_PATTERN = re.compile(
-    r"^(#{1,3}\s+(?:\d+\.\s*)?.*transcript.*)$",
+TRANSCRIPT_HEADING_PATTERN = re.compile(
+    r"^(#{1,3}\s+(?:\d+\.\s*)?.*(?:transcript|trascriz).*)$",
     re.IGNORECASE | re.MULTILINE,
 )
+_TRANSCRIPT_HEADING_PATTERN = TRANSCRIPT_HEADING_PATTERN
 _HORIZONTAL_RULE_PATTERN = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
 _BOUNDARY_MARKER_PATTERN = re.compile(
     r"^\s*(?:[*_`~\[\(\s]*)"
