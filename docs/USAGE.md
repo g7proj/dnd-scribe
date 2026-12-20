@@ -60,11 +60,11 @@ Open **Party Roster** in the left navigation sidebar:
 In the **Transcribe** view, drag and drop an audio file or session folder directly anywhere on the window (supported formats: `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) — the dropzone glows gold and auto-detects **Single File** vs. **Batch Folder** mode. You can also click **Browse Audio File** or **Browse Session Folder**, or use **Clear** to reset your selection. The header also provides quick **Campaign** and **Output Language** switchers.
 
 ### Pre-Flight Summary, Cost Estimate & Checkpoints
-As soon as you pick or drop a file or folder, the **Pre-Flight Summary** card displays:
-- Headline summary pills for **audio duration**, **parts**, **pending**, and **skipped** counts
+As soon as you pick or drop a file or folder (a loading spinner appears while probing long recordings), the **Pre-Flight Summary** card displays:
+- Headline summary pills for **audio duration** and **parts** (plus **files pending** and **skipped** counts in **Batch Folder** mode)
 - On **Paid Tier** only, an indicative USD cost estimate pill (`~$0.xx est.`) with an approximate-estimate disclaimer tooltip; cost estimates are strictly hidden on **Free Tier** and are never written into `*_notes.md`
 - An actionable warning banner (localized in **EN** / **IT**) with a one-click **Enable Chunking** button whenever an audio file exceeds `250K` tokens or your selected model's API input limit
-- **Checkpoint Resume Banners:** When partial progress is found for a multi-chunk recording, Pre-Flight displays `"Saved progress found: X/Y parts — resuming automatically"` along with a **Start Fresh** button to discard the saved checkpoint
+- **Checkpoint Resume Banners:** When partial progress is found (including immediately after cancelling or failing mid-run), Pre-Flight displays `"Saved progress found: X/Y parts — resuming automatically"`, switches the primary button to **Resume Transcription**, and provides a **Start Fresh** button to discard the saved checkpoint
 - A collapsed **Technical details (API context & token limits)** panel with your active model's live `input_token_limit` / `output_token_limit` and estimated API call count
 
 ### Batch Overwrite Option
@@ -89,10 +89,10 @@ Open **Settings** (organized into **Basic** and **Advanced** sub-tabs — every 
    - **Free Tier:** Enables the configurable **Cooldown (sec)** (default `65s`) between chunks, before Phase 2 summary generation, and between batch files so rolling 1-minute TPM/RPM windows reset cleanly. Note the in-app **Privacy Notice**: under Google's Free Tier terms, uploaded audio and prompts may be used by Google to train models.
    - **Paid Tier:** Disables the inter-chunk cooldown (`0s`, chunks run back-to-back), pipelines upload + processing polling for the next chunk in the background while Gemini transcribes the current chunk (preserving full overlap continuity), and still keeps automatic backoff retries for unexpected `429` or `503` responses. According to Google's API terms, Paid Tier prompts and audio are not used to train models.
 2. Apply any **One-Click Quality Preset** in **Basic**:
-   - **Balanced (Recommended):** Low Phase 1 thinking, default summary, 60m chunking (preserves your active Free/Paid API plan).
+   - **Balanced (Recommended):** Low Phase 1 thinking, default summary, 60m chunking, and silence trimming enabled (preserves your active Free/Paid API plan).
    - **Economy / Free Tier:** Switches to Free Tier with 65s cooldown, off/low thinking, and silence trimming.
    - **Maximum Quality:** Default Phase 1 thinking and high Phase 2 reasoning (preserves your active Free/Paid API plan).
-3. In **Advanced**, fine-tune **Model & Reasoning Controls**, **Trim long silences (> 2.5s)**, and **Chunking** (`60`-minute silence-aligned chunks with `60s` overlap stay enabled by default on all plans to prevent context compression and hallucinations on long sessions).
+3. In **Advanced**, fine-tune both the **Phase 1 Transcription Model** and optional **Phase 2 Summary Model**, **Reasoning Controls**, **Trim long silences (> 2.5s)** (enabled by default), and **Chunking** (`60`-minute silence-aligned chunks with `60s` overlap stay enabled by default on all plans to prevent context compression and hallucinations on long sessions). Converted mono MP3 files are cached locally under the OS cache directory so resumed or re-run sessions skip re-converting the same recording.
 4. DnD Scribe aligns cuts to natural pauses (`silencedetect`), runs Phase 1 across all chunks with local checkpoints (so daily RPD limits or interruptions resume cleanly), and then executes Phase 2 to produce one unified `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`.
 
 ### Thinking Optimization & Split Phase 2 Model (Cost & Quality)
@@ -120,7 +120,7 @@ In **Settings** -> **Basic** (or the sidebar **`EN | IT`** toggle):
 
 Once transcription finishes (or when you select a recording with an existing `*_notes.md`), the **Generated Session Notes** reader displays your formatted Markdown with:
 - **`Summary | Transcript | Full`** section tabs (defaults to **Summary** when present)
-- **Deterministic 7-color speaker tags** (gold for the DM, distinct harmonious colors per player) plus ordered lists, blockquotes, and pipe tables
+- **Non-repeating 9-color speaker tags** (gold for the DM plus 8 distinct harmonious player slots pre-seeded from your active roster) plus ordered lists, blockquotes, and pipe tables
 - **In-Notes Search** with live highlighting and Prev/Next jump arrows
 - **Quick Fix (Find & Replace)** with live match counting, **Case sensitive** / **Whole word** toggles (Unicode-safe for accented names), and atomic **Replace & Save**
 - **Suggested Glossary Terms** extracted offline (zero API cost) from the summary — click any `+ Term` chip or **Add All** to append to your active campaign glossary

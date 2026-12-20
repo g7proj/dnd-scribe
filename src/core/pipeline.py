@@ -9,6 +9,7 @@ import inspect
 import logging
 import math
 import os
+import shutil
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
 from enum import Enum
@@ -55,6 +56,7 @@ from src.core.prompts import (
 logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 DEFAULT_TRANSIENT_RETRY_DELAYS: tuple[float, ...] = (10.0, 25.0, 45.0)
+MAX_CACHED_AUDIO_FILES: int = 10
 
 
 class PipelineStage(str, Enum):
@@ -142,6 +144,70 @@ class CheckpointStatus(BaseModel):
 def default_checkpoint_dir() -> Path:
     """Return the default cache directory used for resumable chunk checkpoints."""
     return Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "checkpoints"
+
+
+def default_audio_cache_dir() -> Path:
+    """Return the default cache directory storing converted mono 64 kbps MP3 files."""
+    return Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "audio_cache"
+
+
+def _compute_audio_cache_key(audio_path: Path, *, trim_silence: bool) -> str:
+    stat = audio_path.stat()
+    raw = "|".join(
+        [
+            str(audio_path.resolve()),
+            str(stat.st_size),
+            str(stat.st_mtime_ns),
+            "mono_64k_mp3",
+            str(trim_silence),
+        ]
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _prune_audio_cache(cache_dir: Path, max_files: int = MAX_CACHED_AUDIO_FILES) -> None:
+    """Keep at most ``max_files`` newest cached MP3 files in ``cache_dir``."""
+    try:
+        entries = [
+            entry for entry in cache_dir.glob("*.mp3") if entry.is_file()
+        ]
+    except OSError:
+        return
+    if len(entries) <= max_files:
+        return
+    entries_with_mtime: list[tuple[int, Path]] = []
+    for entry in entries:
+        try:
+            entries_with_mtime.append((entry.stat().st_mtime_ns, entry))
+        except OSError:
+            continue
+    entries_with_mtime.sort(key=lambda item: item[0])
+    to_remove = len(entries_with_mtime) - max_files
+    for _, stale_path in entries_with_mtime[:to_remove]:
+        with contextlib.suppress(OSError):
+            stale_path.unlink(missing_ok=True)
+
+
+def _store_cached_audio(src_mp3: Path, cache_path: Path) -> None:
+    """Atomically store a converted MP3 in the local audio cache and prune old entries."""
+    tmp_path: Path | None = None
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=cache_path.parent,
+            prefix=f".{cache_path.stem}_",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+        shutil.copy2(src_mp3, tmp_path)
+        os.replace(tmp_path, cache_path)
+        tmp_path = None
+        _prune_audio_cache(cache_path.parent)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 ProgressCallback = Callable[[ProgressEvent], None | Awaitable[None]]
@@ -396,6 +462,7 @@ class TranscriptionPipeline:
         gemini_client: GeminiClient,
         audio_converter: AudioConverter | None = None,
         checkpoint_dir: Path | None = None,
+        audio_cache_dir: Path | None = None,
         transient_retry_delays: Sequence[float] | None = None,
     ) -> None:
         """Initialize the transcription pipeline.
@@ -404,11 +471,13 @@ class TranscriptionPipeline:
             gemini_client: Configured Gemini API client wrapper.
             audio_converter: Optional converter instance (defaults to ``AudioConverter()``).
             checkpoint_dir: Optional directory for resumable chunk checkpoints.
+            audio_cache_dir: Optional directory for caching converted mono MP3 files.
             transient_retry_delays: Backoff delays (seconds) for transient 5xx/503 retries.
         """
         self._gemini_client = gemini_client
         self._audio_converter = audio_converter or AudioConverter()
         self._checkpoint_dir = checkpoint_dir or default_checkpoint_dir()
+        self._audio_cache_dir = audio_cache_dir or default_audio_cache_dir()
         self._transient_retry_delays: tuple[float, ...] = (
             tuple(transient_retry_delays)
             if transient_retry_delays is not None
@@ -1055,73 +1124,118 @@ class TranscriptionPipeline:
         with tempfile.TemporaryDirectory(prefix="dnd_scribe_") as tmp_dir_str:
             tmp_dir = Path(tmp_dir_str)
             self._ensure_not_cancelled(cancel_event)
-            before_duration: float | None = None
-            if trim_silence:
-                with contextlib.suppress(AudioConversionError):
-                    probed = await self._audio_converter.get_audio_duration(audio_path)
-                    if isinstance(probed, (int, float)):
-                        before_duration = float(probed)
+
+            cache_path: Path | None = None
+            converted_mp3: Path | None = None
+            try:
+                audio_key = _compute_audio_cache_key(
+                    audio_path,
+                    trim_silence=trim_silence,
+                )
+                candidate = self._audio_cache_dir / f"{audio_key}.mp3"
+                cache_path = candidate
+                if candidate.is_file() and candidate.stat().st_size > 0:
+                    with contextlib.suppress(OSError):
+                        os.utime(candidate, None)
+                    converted_mp3 = candidate
+            except OSError:
+                cache_path = None
+                converted_mp3 = None
+
+            if converted_mp3 is not None:
+                cache_msg = (
+                    f"Reusing cached silence-trimmed mono MP3 for '{audio_path.name}' "
+                    "(skipping conversion)."
+                    if trim_silence
+                    else f"Reusing cached mono MP3 for '{audio_path.name}' (skipping conversion)."
+                )
                 await self._emit(
                     on_progress,
                     ProgressEvent(
                         stage=PipelineStage.CONVERTING,
-                        message=(
-                            f"Converting '{audio_path.name}' to mono 64 kbps MP3 "
-                            "and trimming long silences (> 2.5s)..."
-                        ),
+                        message=cache_msg,
                         file_path=audio_path,
                         file_index=file_index,
                         total_files=total_files,
-                        progress=base_progress + slice_span * 0.10,
+                        progress=base_progress + slice_span * 0.15,
                     ),
                 )
-                converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
-                    audio_path,
-                    tmp_dir,
-                    trim_silence=True,
-                )
-                if before_duration is not None:
-                    with contextlib.suppress(AudioConversionError):
-                        after_probed = await self._audio_converter.get_audio_duration(converted_mp3)
-                        if isinstance(after_probed, (int, float)) and before_duration > float(
-                            after_probed
-                        ):
-                            after_duration = float(after_probed)
-                            saved_secs = before_duration - after_duration
-                            saved_tokens = int(round(saved_secs * 32))
-                            await self._emit(
-                                on_progress,
-                                ProgressEvent(
-                                    stage=PipelineStage.CONVERTING,
-                                    message=(
-                                        f"Trimmed long silences: "
-                                        f"{format_timestamp(before_duration)} -> "
-                                        f"{format_timestamp(after_duration)} "
-                                        f"(saved {format_timestamp(saved_secs)} / "
-                                        f"~{saved_tokens:,} audio tokens)."
-                                    ),
-                                    file_path=audio_path,
-                                    file_index=file_index,
-                                    total_files=total_files,
-                                    progress=base_progress + slice_span * 0.15,
-                                ),
-                            )
             else:
-                await self._emit(
-                    on_progress,
-                    ProgressEvent(
-                        stage=PipelineStage.CONVERTING,
-                        message=f"Converting '{audio_path.name}' to mono 64 kbps MP3...",
-                        file_path=audio_path,
-                        file_index=file_index,
-                        total_files=total_files,
-                        progress=base_progress + slice_span * 0.10,
-                    ),
-                )
-                converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
-                    audio_path,
-                    tmp_dir,
-                )
+                before_duration: float | None = None
+                if trim_silence:
+                    with contextlib.suppress(AudioConversionError):
+                        probed = await self._audio_converter.get_audio_duration(audio_path)
+                        if isinstance(probed, (int, float)):
+                            before_duration = float(probed)
+                    await self._emit(
+                        on_progress,
+                        ProgressEvent(
+                            stage=PipelineStage.CONVERTING,
+                            message=(
+                                f"Converting '{audio_path.name}' to mono 64 kbps MP3 "
+                                "and trimming long silences (> 2.5s)..."
+                            ),
+                            file_path=audio_path,
+                            file_index=file_index,
+                            total_files=total_files,
+                            progress=base_progress + slice_span * 0.10,
+                        ),
+                    )
+                    converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
+                        audio_path,
+                        tmp_dir,
+                        trim_silence=True,
+                    )
+                    if before_duration is not None:
+                        with contextlib.suppress(AudioConversionError):
+                            after_probed = await self._audio_converter.get_audio_duration(
+                                converted_mp3
+                            )
+                            if isinstance(after_probed, (int, float)) and before_duration > float(
+                                after_probed
+                            ):
+                                after_duration = float(after_probed)
+                                saved_secs = before_duration - after_duration
+                                saved_tokens = int(round(saved_secs * 32))
+                                await self._emit(
+                                    on_progress,
+                                    ProgressEvent(
+                                        stage=PipelineStage.CONVERTING,
+                                        message=(
+                                            f"Trimmed long silences: "
+                                            f"{format_timestamp(before_duration)} -> "
+                                            f"{format_timestamp(after_duration)} "
+                                            f"(saved {format_timestamp(saved_secs)} / "
+                                            f"~{saved_tokens:,} audio tokens)."
+                                        ),
+                                        file_path=audio_path,
+                                        file_index=file_index,
+                                        total_files=total_files,
+                                        progress=base_progress + slice_span * 0.15,
+                                    ),
+                                )
+                else:
+                    await self._emit(
+                        on_progress,
+                        ProgressEvent(
+                            stage=PipelineStage.CONVERTING,
+                            message=f"Converting '{audio_path.name}' to mono 64 kbps MP3...",
+                            file_path=audio_path,
+                            file_index=file_index,
+                            total_files=total_files,
+                            progress=base_progress + slice_span * 0.10,
+                        ),
+                    )
+                    converted_mp3 = await self._audio_converter.convert_to_mono_mp3(
+                        audio_path,
+                        tmp_dir,
+                    )
+
+                if cache_path is not None and converted_mp3.is_file():
+                    try:
+                        await asyncio.to_thread(_store_cached_audio, converted_mp3, cache_path)
+                    except OSError as exc:
+                        logger.debug("Failed to cache converted MP3 '%s': %s", cache_path, exc)
 
             chunks: list[AudioChunk] = []
             if chunking is not None and chunking.enabled:

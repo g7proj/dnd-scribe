@@ -29,6 +29,9 @@
     settingsSaveQueued: false,
     glossarySaveTimer: null,
     dragDepth: 0,
+    speakerColorMap: new Map(),
+    speakerColorNext: 0,
+    speakerRosterSeeds: [],
   };
 
   const els = {};
@@ -98,16 +101,57 @@
     return String(raw).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
+  const SPEAKER_COLOR_SLOTS = 8;
+
+  function resetSpeakerColors() {
+    state.speakerColorMap = new Map();
+    state.speakerColorNext = 0;
+    state.speakerRosterSeeds = [];
+
+    for (const member of state.members || []) {
+      if (member.is_dm) continue;
+      const slot = state.speakerColorNext % SPEAKER_COLOR_SLOTS;
+      state.speakerColorNext += 1;
+      const cls = `speaker-c${slot}`;
+      const tokens = [];
+      const player = String(member.player_name || "").trim().toLowerCase();
+      const character = String(member.character_name || "").trim().toLowerCase();
+      if (player) {
+        state.speakerColorMap.set(player, cls);
+        tokens.push(player);
+      }
+      if (character) {
+        state.speakerColorMap.set(character, cls);
+        tokens.push(character);
+      }
+      if (tokens.length) {
+        state.speakerRosterSeeds.push({ tokens, cls });
+      }
+    }
+  }
+
   function getSpeakerColorClass(rawLabel) {
-    const normalized = String(rawLabel || "").trim().toLowerCase();
-    if (/\b(dm|dungeon\s+master)\b/.test(normalized)) {
+    const cleaned = String(rawLabel || "")
+      .replace(/[\[\]:]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    if (/\b(dm|dungeon\s+master)\b/.test(cleaned)) {
       return "speaker-dm";
     }
-    let hash = 0;
-    for (let i = 0; i < normalized.length; i += 1) {
-      hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+    if (state.speakerColorMap.has(cleaned)) {
+      return state.speakerColorMap.get(cleaned);
     }
-    return `speaker-c${hash % 6}`;
+    for (const seed of state.speakerRosterSeeds) {
+      if (seed.tokens.some((tok) => cleaned === tok || cleaned.includes(tok))) {
+        state.speakerColorMap.set(cleaned, seed.cls);
+        return seed.cls;
+      }
+    }
+    const cls = `speaker-c${state.speakerColorNext % SPEAKER_COLOR_SLOTS}`;
+    state.speakerColorNext += 1;
+    state.speakerColorMap.set(cleaned, cls);
+    return cls;
   }
 
   function renderInlineMarkdown(escapedLine) {
@@ -458,7 +502,7 @@
       if (isFree && p1 === "off" && p2 === "low" && delay === 65 && trim) {
         return "free_tier";
       }
-      if (p1 === "low" && p2 === "default" && !trim) {
+      if (p1 === "low" && p2 === "default" && trim) {
         return "balanced";
       }
       if (p1 === "default" && p2 === "high" && !trim) {
@@ -702,16 +746,20 @@
           ? t("preflight.partPillOne")
           : t("preflight.partsPill", { count: pendingParts })
       )}</span>`,
-      `<span class="stat-pill">${escapeHtml(
-        t("preflight.pendingPill", { count: report.pending_files })
-      )}</span>`,
     ];
-    if (report.skipped_files > 0) {
+    if (report.is_batch) {
       pills.push(
         `<span class="stat-pill">${escapeHtml(
-          t("preflight.skippedPill", { count: report.skipped_files })
+          t("preflight.pendingPill", { count: report.pending_files })
         )}</span>`
       );
+      if (report.skipped_files > 0) {
+        pills.push(
+          `<span class="stat-pill">${escapeHtml(
+            t("preflight.skippedPill", { count: report.skipped_files })
+          )}</span>`
+        );
+      }
     }
     if (!state.isFreeTier && report.estimated_cost && report.estimated_cost.estimated_usd > 0) {
       pills.push(
@@ -757,6 +805,12 @@
     const checkpointItems = (report.files || []).filter(
       (item) => item.checkpoint && item.checkpoint.completed_chunks > 0
     );
+    const startBtnLabel = els.startBtn.querySelector("span");
+    if (startBtnLabel) {
+      startBtnLabel.textContent = checkpointItems.length
+        ? t("pipeline.resume")
+        : t("pipeline.start");
+    }
     els.preflightCheckpoints.classList.toggle("hidden", checkpointItems.length === 0);
     for (const item of checkpointItems) {
       const ckpt = item.checkpoint;
@@ -893,39 +947,42 @@
   }
 
   function renderModelOptions(models, preferred) {
-    els.modelSelect.innerHTML = "";
-    if (!models.length) {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = preferred || t("settings.modelEmpty");
-      els.modelSelect.appendChild(opt);
-      if (preferred) {
-        const savedOpt = document.createElement("option");
-        savedOpt.value = preferred;
-        savedOpt.textContent = preferred;
-        els.modelSelect.appendChild(savedOpt);
-        els.modelSelect.value = preferred;
+    const selects = [els.modelSelect, els.advancedModelSelect].filter(Boolean);
+    for (const sel of selects) {
+      sel.innerHTML = "";
+      if (!models.length) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = preferred || t("settings.modelEmpty");
+        sel.appendChild(opt);
+        if (preferred) {
+          const savedOpt = document.createElement("option");
+          savedOpt.value = preferred;
+          savedOpt.textContent = preferred;
+          sel.appendChild(savedOpt);
+          sel.value = preferred;
+        }
+        continue;
       }
-      return;
-    }
 
-    for (const m of models) {
-      const opt = document.createElement("option");
-      opt.value = m.id;
-      const limitLabel = m.input_token_limit
-        ? ` — ${formatTokens(m.input_token_limit)} in / ${formatTokens(m.output_token_limit)} out`
-        : "";
-      const base =
-        m.display_name && m.display_name !== m.id ? `${m.display_name} (${m.id})` : m.id;
-      opt.textContent = `${base}${limitLabel}`;
-      els.modelSelect.appendChild(opt);
-    }
+      for (const m of models) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        const limitLabel = m.input_token_limit
+          ? ` — ${formatTokens(m.input_token_limit)} in / ${formatTokens(m.output_token_limit)} out`
+          : "";
+        const base =
+          m.display_name && m.display_name !== m.id ? `${m.display_name} (${m.id})` : m.id;
+        opt.textContent = `${base}${limitLabel}`;
+        sel.appendChild(opt);
+      }
 
-    const ids = new Set(models.map((m) => m.id));
-    if (preferred && ids.has(preferred)) {
-      els.modelSelect.value = preferred;
-    } else {
-      els.modelSelect.value = models[0].id;
+      const ids = new Set(models.map((m) => m.id));
+      if (preferred && ids.has(preferred)) {
+        sel.value = preferred;
+      } else {
+        sel.value = models[0].id;
+      }
     }
   }
 
@@ -1005,6 +1062,7 @@
   function applySearchHighlights(query, preserveIndex = false) {
     const cleaned = String(query || "").trim();
     const targetMd = getActiveNotesMarkdown();
+    resetSpeakerColors();
     els.markdownPreview.innerHTML = renderSafeMarkdown(targetMd);
     if (!targetMd) {
       const placeholder = document.createElement("p");
@@ -1261,12 +1319,27 @@
     els.dropzone.classList.toggle("is-dragover", Boolean(active));
   }
 
+  function setInputLoading(loading) {
+    const active = Boolean(loading);
+    els.dropzone.classList.toggle("is-loading", active);
+    els.dropzoneLoading.classList.toggle("hidden", !active);
+  }
+
   function handleBackendEvent(event) {
     const { type, payload } = event;
+
+    if (type === "input_loading") {
+      state.dragDepth = 0;
+      setDragOverVisual(false);
+      switchView("transcribe");
+      setInputLoading(true);
+      return;
+    }
 
     if (type === "input_selected") {
       state.dragDepth = 0;
       setDragOverVisual(false);
+      setInputLoading(false);
       switchView("transcribe");
       applySelectedInputPayload(payload || {});
       return;
@@ -1275,6 +1348,7 @@
     if (type === "input_error") {
       state.dragDepth = 0;
       setDragOverVisual(false);
+      setInputLoading(false);
       const code = payload?.error_code;
       const localized = code ? t(`errors.${code}`) : "";
       const message =
@@ -1384,19 +1458,30 @@
       state.outputCosts = payload.output_costs || {};
       if (state.config) {
         state.config.output_costs = state.outputCosts;
+        if (payload.preflight !== undefined) {
+          state.config.preflight = payload.preflight;
+        }
       }
       if (summary.cancelled) {
+        state.fileStatuses = {};
+        if (state.config?.preflight) {
+          renderPreflight(state.config.preflight);
+        }
         showToast(t("pipeline.runCancelled"));
       } else {
-        const msg = t("pipeline.runCompleted", {
+        const logMsg = `Completed: ${summary.processed} processed, ${summary.skipped} skipped, ${summary.failed} failed.`;
+        appendLog(logMsg, "info");
+        const toastMsg = t("pipeline.runCompleted", {
           processed: summary.processed,
           skipped: summary.skipped,
           failed: summary.failed,
         });
-        appendLog(msg, "info");
-        showToast(msg, summary.failed > 0 && summary.processed === 0);
+        showToast(toastMsg, summary.failed > 0 && summary.processed === 0);
         if (payload.sound_on_complete && summary.processed > 0) {
           playCompletionChime();
+        }
+        if (state.config?.preflight) {
+          renderPreflight(state.config.preflight);
         }
       }
       if (state.completedOutputs.length) {
@@ -1408,6 +1493,11 @@
     if (type === "run_error") {
       setRunningUI(false);
       stopElapsedTimer(false);
+      state.fileStatuses = {};
+      if (state.config && payload.preflight !== undefined) {
+        state.config.preflight = payload.preflight;
+        renderPreflight(state.config.preflight);
+      }
       appendLog(payload.message, "error");
       showModal(payload.title || t("errors.processingError"), payload.message);
     }
@@ -1710,9 +1800,18 @@
     );
     window.addEventListener(
       "drop",
-      () => {
+      (e) => {
         state.dragDepth = 0;
         setDragOverVisual(false);
+        if (state.isRunning) return;
+        const dt = e.dataTransfer;
+        const hasFiles =
+          dt &&
+          (Array.from(dt.types || []).includes("Files") ||
+            (dt.files && dt.files.length > 0));
+        if (hasFiles) {
+          setInputLoading(true);
+        }
       },
       { capture: true }
     );
@@ -1747,13 +1846,18 @@
     // Browse & clear input
     const triggerBrowse = async (mode) => {
       if (state.isRunning) return;
-      const res = await window.pywebview.api.browse_input(mode);
-      if (res.cancelled) return;
-      if (!res.ok && res.error) {
-        showToast(res.error, true);
-        return;
+      setInputLoading(true);
+      try {
+        const res = await window.pywebview.api.browse_input(mode);
+        if (res.cancelled) return;
+        if (!res.ok && res.error) {
+          showToast(res.error, true);
+          return;
+        }
+        applySelectedInputPayload(res);
+      } finally {
+        setInputLoading(false);
       }
-      applySelectedInputPayload(res);
     };
 
     els.browseFileBtn.addEventListener("click", () => triggerBrowse("file"));
@@ -2101,9 +2205,20 @@
       );
     });
 
+    // Sync Phase 1 model selector between Basic and Advanced tabs
+    els.modelSelect.addEventListener("change", () => {
+      if (els.advancedModelSelect) {
+        els.advancedModelSelect.value = els.modelSelect.value;
+      }
+      scheduleSettingsAutoSave({ immediate: true });
+    });
+    els.advancedModelSelect.addEventListener("change", () => {
+      els.modelSelect.value = els.advancedModelSelect.value;
+      scheduleSettingsAutoSave({ immediate: true });
+    });
+
     // Immediate auto-save for selects & toggles
     [
-      els.modelSelect,
       els.summaryModelSelect,
       els.phase1ThinkingSelect,
       els.phase2ThinkingSelect,
@@ -2245,6 +2360,8 @@
       ["quickPresetSelect", "quick-preset-select"],
       ["quickLanguageSelect", "quick-language-select"],
       ["dropzone", "dropzone"],
+      ["dropzoneLoading", "dropzone-loading"],
+      ["dropzoneLoadingText", "dropzone-loading-text"],
       ["dropzoneIdle", "dropzone-idle"],
       ["dropzoneSelected", "dropzone-selected"],
       ["browseFileBtn", "browse-file-btn"],
@@ -2319,6 +2436,7 @@
       ["loadModelsBtn", "load-models-btn"],
       ["modelsStatusText", "models-status-text"],
       ["modelSelect", "model-select"],
+      ["advancedModelSelect", "advanced-model-select"],
       ["summaryModelSelect", "summary-model-select"],
       ["showPreviewToggle", "show-preview-toggle"],
       ["settingsUiLanguageSelect", "settings-ui-language-select"],
@@ -2362,7 +2480,7 @@
       if (cfg.load_error) {
         showModal(t("errors.configError"), cfg.load_error);
       }
-      appendLog(t("pipeline.readyLog"), "info");
+      appendLog("Ready. Drop a recording or session folder to inspect and transcribe.", "info");
 
       if (cfg.api_key) {
         await refreshModels(cfg.api_key);

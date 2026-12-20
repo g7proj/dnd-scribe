@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import threading
@@ -120,6 +121,7 @@ class DesktopBridge:
         audio_converter: AudioConverter | None = None,
         gemini_client_factory: Callable[[str], GeminiClient] | None = None,
         checkpoint_dir: Path | None = None,
+        audio_cache_dir: Path | None = None,
     ) -> None:
         """Initialize the desktop bridge and its background asyncio event loop.
 
@@ -128,6 +130,7 @@ class DesktopBridge:
             audio_converter: Optional audio converter override (useful in tests).
             gemini_client_factory: Optional factory constructing ``GeminiClient``.
             checkpoint_dir: Optional checkpoint directory override (useful in tests).
+            audio_cache_dir: Optional converted MP3 cache directory override.
         """
         self._window: webview.Window | None = None
         self._config_manager = config_manager or ConfigManager()
@@ -136,6 +139,7 @@ class DesktopBridge:
             lambda key: GeminiClient(key)
         )
         self._checkpoint_dir = checkpoint_dir
+        self._audio_cache_dir = audio_cache_dir
 
         self._config = AppConfig()
         self._input_lock = threading.RLock()
@@ -747,96 +751,104 @@ class DesktopBridge:
             Result payload with ``ok``, ``input_mode``, ``selected_input_path``,
             ``existing_notes_path``, and ``preflight`` (or ``error_code`` / ``error``).
         """
+        err: dict[str, Any] | None = None
+        normalized = "file"
+        chosen: Path | None = None
+
         with self._input_lock:
             if self._is_running:
-                err: dict[str, Any] = {
+                err = {
                     "ok": False,
                     "error_code": "run_in_progress",
                     "error": "Cannot change input while a transcription is running.",
                 }
-                if emit_event:
-                    self._emit_js("input_error", err)
-                return err
-
-            cleaned = path_str.strip()
-            if not cleaned:
-                err = {
-                    "ok": False,
-                    "error_code": "path_not_found",
-                    "error": "Selected path does not exist: (empty)",
-                }
-                if emit_event:
-                    self._emit_js("input_error", err)
-                return err
-
-            chosen = Path(cleaned)
-            if not chosen.exists():
-                err = {
-                    "ok": False,
-                    "error_code": "path_not_found",
-                    "error": f"Selected path does not exist: {cleaned}",
-                }
-                if emit_event:
-                    self._emit_js("input_error", err)
-                return err
-
-            if chosen.is_dir():
-                normalized = "folder"
-            elif chosen.is_file():
-                if chosen.suffix.lower() not in SUPPORTED_AUDIO_EXTENSIONS:
-                    supported = ", ".join(sorted(SUPPORTED_AUDIO_EXTENSIONS))
+            else:
+                cleaned = path_str.strip()
+                if not cleaned:
                     err = {
                         "ok": False,
-                        "error_code": "unsupported_format",
-                        "error": (
-                            f"Unsupported audio format '{chosen.suffix}'. "
-                            f"Supported formats: {supported}."
-                        ),
+                        "error_code": "path_not_found",
+                        "error": "Selected path does not exist: (empty)",
                     }
-                    if emit_event:
-                        self._emit_js("input_error", err)
-                    return err
-                normalized = "file"
-            else:
-                err = {
-                    "ok": False,
-                    "error_code": "path_not_found",
-                    "error": f"Invalid input path: {cleaned}",
-                }
-                if emit_event:
-                    self._emit_js("input_error", err)
-                return err
+                else:
+                    candidate_path = Path(cleaned)
+                    if not candidate_path.exists():
+                        err = {
+                            "ok": False,
+                            "error_code": "path_not_found",
+                            "error": f"Selected path does not exist: {cleaned}",
+                        }
+                    elif candidate_path.is_dir():
+                        normalized = "folder"
+                        chosen = candidate_path
+                    elif candidate_path.is_file():
+                        if candidate_path.suffix.lower() not in SUPPORTED_AUDIO_EXTENSIONS:
+                            supported = ", ".join(sorted(SUPPORTED_AUDIO_EXTENSIONS))
+                            err = {
+                                "ok": False,
+                                "error_code": "unsupported_format",
+                                "error": (
+                                    f"Unsupported audio format '{candidate_path.suffix}'. "
+                                    f"Supported formats: {supported}."
+                                ),
+                            }
+                        else:
+                            normalized = "file"
+                            chosen = candidate_path
+                    else:
+                        err = {
+                            "ok": False,
+                            "error_code": "path_not_found",
+                            "error": f"Invalid input path: {cleaned}",
+                        }
 
-            self._input_mode = normalized
-            self._selected_input_path = chosen
-            remember_dir = str(chosen.parent if normalized == "file" else chosen)
-            updated = self._config.model_copy(update={"last_input_dir": remember_dir})
-            try:
-                self._config_manager.save(updated)
-                self._config = updated
-            except DnDScribeError:
-                pass
+                if err is None and chosen is not None:
+                    self._input_mode = normalized
+                    self._selected_input_path = chosen
+                    remember_dir = str(chosen.parent if normalized == "file" else chosen)
+                    updated = self._config.model_copy(update={"last_input_dir": remember_dir})
+                    try:
+                        self._config_manager.save(updated)
+                        self._config = updated
+                    except DnDScribeError:
+                        pass
 
-            preflight_res = self.refresh_preflight()
-            existing_notes_path: str | None = None
-            if normalized == "file":
-                candidate = get_output_markdown_path(chosen)
-                if candidate.is_file():
-                    existing_notes_path = str(candidate)
-
-            payload: dict[str, Any] = {
-                "ok": preflight_res.get("ok", True),
-                "cancelled": False,
-                "input_mode": self._input_mode,
-                "selected_input_path": str(chosen),
-                "existing_notes_path": existing_notes_path,
-                "preflight": preflight_res.get("preflight"),
-                "error": preflight_res.get("error"),
-            }
+        if err is not None:
             if emit_event:
-                event_name = "input_selected" if payload["ok"] else "input_error"
-                self._emit_js(event_name, payload)
-            return payload
+                self._emit_js("input_error", err)
+            return err
+
+        assert chosen is not None
+        if emit_event:
+            self._emit_js(
+                "input_loading",
+                {
+                    "path": str(chosen),
+                    "file_name": chosen.name,
+                    "input_mode": normalized,
+                },
+            )
+
+        preflight_res = self.refresh_preflight()
+        existing_notes_path: str | None = None
+        if normalized == "file":
+            candidate = get_output_markdown_path(chosen)
+            if candidate.is_file():
+                existing_notes_path = str(candidate)
+
+        payload: dict[str, Any] = {
+            "ok": preflight_res.get("ok", True),
+            "cancelled": False,
+            "input_mode": normalized,
+            "selected_input_path": str(chosen),
+            "existing_notes_path": existing_notes_path,
+            "preflight": preflight_res.get("preflight"),
+            "error": preflight_res.get("error"),
+        }
+        if emit_event:
+            event_name = "input_selected" if payload["ok"] else "input_error"
+            self._emit_js(event_name, payload)
+        return payload
 
     def browse_input(self, mode: str) -> dict[str, Any]:
         """Open a native OS file or folder dialog and run pre-flight inspection."""
@@ -871,8 +883,8 @@ class DesktopBridge:
 
         return self.select_input_path(selection[0], emit_event=False)
 
-    def refresh_preflight(self) -> dict[str, Any]:
-        """Run pre-flight discovery, duration probing, and Gemini API token checks."""
+    async def _refresh_preflight_async(self) -> dict[str, Any]:
+        """Run pre-flight discovery, duration probing, and checkpoint checks asynchronously."""
         with self._input_lock:
             target_path = self._selected_input_path
             if target_path is None:
@@ -880,28 +892,28 @@ class DesktopBridge:
                 return {"ok": True, "preflight": None}
 
         try:
-            model_info = self._run_coro(self._ensure_selected_model_info())
-            report = self._run_coro(
-                inspect_input_target(
-                    target_path,
-                    overwrite_existing=self._config.overwrite_existing,
-                    chunking=self._config.chunking_config,
-                    model_info=model_info,
-                    audio_converter=self._audio_converter,
-                    model_id=self._config.selected_model,
-                    output_language=self._config.output_language,
-                    trim_silence=self._config.trim_silence,
-                    summary_model_id=self._config.summary_model,
-                    checkpoint_dir=self._checkpoint_dir,
-                )
+            model_info = await self._ensure_selected_model_info()
+            report = await inspect_input_target(
+                target_path,
+                overwrite_existing=self._config.overwrite_existing,
+                chunking=self._config.chunking_config,
+                model_info=model_info,
+                audio_converter=self._audio_converter,
+                model_id=self._config.selected_model,
+                output_language=self._config.output_language,
+                trim_silence=self._config.trim_silence,
+                summary_model_id=self._config.summary_model,
+                checkpoint_dir=self._checkpoint_dir,
             )
         except DnDScribeError as exc:
             with self._input_lock:
-                self._last_preflight = None
+                if self._selected_input_path == target_path:
+                    self._last_preflight = None
             return {"ok": False, "preflight": None, "error": exc.user_message}
 
         with self._input_lock:
-            self._last_preflight = report
+            if self._selected_input_path == target_path:
+                self._last_preflight = report
         return {
             "ok": True,
             "preflight": report.model_dump(mode="json"),
@@ -909,6 +921,10 @@ class DesktopBridge:
                 model_info.model_dump(mode="json") if model_info else None
             ),
         }
+
+    def refresh_preflight(self) -> dict[str, Any]:
+        """Run pre-flight discovery, duration probing, and Gemini API token checks."""
+        return dict(self._run_coro(self._refresh_preflight_async()))
 
     def discard_checkpoint(self, audio_path_str: str) -> dict[str, Any]:
         """Delete a saved chunk checkpoint for ``audio_path_str`` and refresh pre-flight."""
@@ -1043,6 +1059,7 @@ class DesktopBridge:
                 gemini_client=client,
                 audio_converter=self._audio_converter,
                 checkpoint_dir=self._checkpoint_dir,
+                audio_cache_dir=self._audio_cache_dir,
             )
             summary = await worker(pipeline, on_progress)
             self._completed_outputs = [
@@ -1074,6 +1091,12 @@ class DesktopBridge:
                         if estimate is not None:
                             costs[str(result.output_path)] = estimate.model_dump(mode="json")
                 self._output_costs = costs
+
+            refreshed_preflight: dict[str, Any] | None = None
+            with contextlib.suppress(Exception):
+                refreshed = await self._refresh_preflight_async()
+                refreshed_preflight = refreshed.get("preflight")
+
             self._emit_js(
                 "run_finished",
                 {
@@ -1082,6 +1105,7 @@ class DesktopBridge:
                     "output_usage": dict(self._output_usage),
                     "output_costs": dict(self._output_costs),
                     "sound_on_complete": self._config.sound_on_complete,
+                    "preflight": refreshed_preflight,
                 },
             )
             if (
@@ -1112,20 +1136,44 @@ class DesktopBridge:
                     )
                 send_desktop_notification(title, body)
         except (AuthenticationError, RateLimitError) as exc:
+            refreshed_preflight = None
+            with contextlib.suppress(Exception):
+                refreshed = await self._refresh_preflight_async()
+                refreshed_preflight = refreshed.get("preflight")
             self._emit_js(
                 "run_error",
-                {"title": "Gemini API Error", "message": exc.user_message},
+                {
+                    "title": "Gemini API Error",
+                    "message": exc.user_message,
+                    "preflight": refreshed_preflight,
+                },
             )
         except DnDScribeError as exc:
+            refreshed_preflight = None
+            with contextlib.suppress(Exception):
+                refreshed = await self._refresh_preflight_async()
+                refreshed_preflight = refreshed.get("preflight")
             self._emit_js(
                 "run_error",
-                {"title": "Processing Error", "message": exc.user_message},
+                {
+                    "title": "Processing Error",
+                    "message": exc.user_message,
+                    "preflight": refreshed_preflight,
+                },
             )
         except Exception as exc:
             logger.exception("Unexpected pipeline failure")
+            refreshed_preflight = None
+            with contextlib.suppress(Exception):
+                refreshed = await self._refresh_preflight_async()
+                refreshed_preflight = refreshed.get("preflight")
             self._emit_js(
                 "run_error",
-                {"title": "Unexpected Error", "message": f"Unexpected error: {exc}"},
+                {
+                    "title": "Unexpected Error",
+                    "message": f"Unexpected error: {exc}",
+                    "preflight": refreshed_preflight,
+                },
             )
         finally:
             self._is_running = False

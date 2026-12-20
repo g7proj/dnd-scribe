@@ -147,6 +147,11 @@
           <div class="dropzone" id="dropzone">
             <div class="dropzone-drag-hint" data-i18n="transcribe.dropzoneDragOver">Release to inspect and prepare your recording</div>
 
+            <div class="dropzone-loading hidden" id="dropzone-loading">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="dropzone-loading-text" data-i18n="transcribe.inspecting">Inspecting recording...</span>
+            </div>
+
             <div class="dropzone-idle-content" id="dropzone-idle">
               <div class="dropzone-icon" style="margin: 0 auto 8px;">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -526,6 +531,13 @@
           <div class="settings-grid">
             <div class="card">
               <h2 data-i18n="settings.advancedModelTitle">Model &amp; Reasoning Controls</h2>
+
+              <label class="field-group">
+                <span data-i18n="settings.phase1ModelLabel">Phase 1 Transcription Model</span>
+                <select id="advanced-model-select">
+                  <option value="" data-i18n="settings.modelEmpty">Enter API key and click Load Models</option>
+                </select>
+              </label>
 
               <label class="field-group">
                 <span data-i18n="settings.summaryModelLabel">Phase 2 Summary Model (Optional)</span>

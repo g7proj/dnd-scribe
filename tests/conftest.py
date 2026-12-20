@@ -11,6 +11,18 @@ import pytest
 from src.core.config_manager import PartyMember
 
 
+@pytest.fixture(autouse=True)
+def isolate_platform_cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Redirect platformdirs cache dir to tmp_path so tests never touch user cache."""
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "platformdirs.user_cache_dir",
+        lambda *_args, **_kwargs: str(cache_dir),
+    )
+    return cache_dir
+
+
 @pytest.fixture
 def tmp_config_dir(tmp_path: Path) -> Path:
     """Provide an isolated temporary configuration directory."""

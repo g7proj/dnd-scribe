@@ -14,12 +14,14 @@ from src.core.config_manager import ChunkingConfig, PartyMember
 from src.core.exceptions import AudioConversionError, DnDScribeError, RateLimitError
 from src.core.gemini_client import GeminiClient
 from src.core.pipeline import (
+    MAX_CACHED_AUDIO_FILES,
     ChunkCheckpointEntry,
     PipelineStage,
     ProgressEvent,
     SessionCheckpoint,
     TranscriptionPipeline,
     _compute_session_fingerprint,
+    _prune_audio_cache,
     discard_checkpoint,
     discover_audio_files,
     get_output_markdown_path,
@@ -1195,3 +1197,93 @@ def test_inspect_and_discard_checkpoint_roundtrip_and_corruption(
         )
         is False
     )
+
+
+async def test_pipeline_reuses_cached_converted_mp3_and_invalidates_on_trim_change(
+    tmp_path: Path,
+    sample_audio_file: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """Pipeline should reuse cached mono MP3s, invalidate on trim change, and prune old files."""
+    cache_dir = tmp_path / "audio_cache"
+    converter = MagicMock(spec=AudioConverter)
+    converter.get_audio_duration = AsyncMock(return_value=120.0)
+
+    async def fake_convert(
+        input_path: Path,
+        output_dir: Path,
+        *,
+        trim_silence: bool = False,
+    ) -> Path:
+        out = output_dir / f"{input_path.stem}_{int(trim_silence)}.mp3"
+        out.write_bytes(b"MP3DATA")
+        return out
+
+    converter.convert_to_mono_mp3 = AsyncMock(side_effect=fake_convert)
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(
+        gemini_client=gemini,
+        audio_converter=converter,
+        audio_cache_dir=cache_dir,
+    )
+
+    events_first: list[ProgressEvent] = []
+    await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        chunk_prompt_template="{party_info}",
+        summary_prompt_template="{party_info}",
+        party_members=sample_members,
+        trim_silence=True,
+        on_progress=events_first.append,
+    )
+    assert converter.convert_to_mono_mp3.await_count == 1
+    assert len(list(cache_dir.glob("*.mp3"))) == 1
+
+    # Second run with identical audio & trim_silence=True reuses cached MP3
+    events_second: list[ProgressEvent] = []
+    await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        chunk_prompt_template="{party_info}",
+        summary_prompt_template="{party_info}",
+        party_members=sample_members,
+        trim_silence=True,
+        on_progress=events_second.append,
+    )
+    assert converter.convert_to_mono_mp3.await_count == 1
+    assert any("Reusing cached silence-trimmed mono MP3" in e.message for e in events_second)
+
+    # Flipping trim_silence invalidates cache key and triggers fresh conversion
+    await pipeline.run(
+        sample_audio_file,
+        model="gemini-4-hydrogen",
+        chunk_prompt_template="{party_info}",
+        summary_prompt_template="{party_info}",
+        party_members=sample_members,
+        trim_silence=False,
+    )
+    assert converter.convert_to_mono_mp3.await_count == 2
+    assert len(list(cache_dir.glob("*.mp3"))) == 2
+
+    # Pruning keeps at most MAX_CACHED_AUDIO_FILES newest entries
+    prune_dir = tmp_path / "prune_cache"
+    prune_dir.mkdir()
+    for idx in range(MAX_CACHED_AUDIO_FILES + 3):
+        entry = prune_dir / f"cached_{idx:02d}.mp3"
+        entry.write_bytes(b"MP3")
+        mtime = 1_700_000_000 + idx
+        import os
+
+        os.utime(entry, (mtime, mtime))
+
+    _prune_audio_cache(prune_dir)
+    remaining = sorted(p.name for p in prune_dir.glob("*.mp3"))
+    assert len(remaining) == MAX_CACHED_AUDIO_FILES
+    assert "cached_00.mp3" not in remaining
+    assert f"cached_{MAX_CACHED_AUDIO_FILES + 2:02d}.mp3" in remaining

@@ -59,6 +59,7 @@ from src.core.pipeline import (
     ProgressEvent,
     SessionCheckpoint,
     TranscriptionPipeline,
+    default_audio_cache_dir,
     discover_audio_files,
     get_output_markdown_path,
 )
@@ -135,6 +136,7 @@ __all__ = [
     "choose_best_cut_point",
     "clean_chunk_transcript",
     "clean_summary_markdown",
+    "default_audio_cache_dir",
     "discover_audio_files",
     "extract_transcript_from_notes",
     "extract_transcript_tail",

@@ -230,7 +230,7 @@ def test_bridge_ui_language_notifications_and_quality_presets(
         assert balanced_res["state"]["chunking"]["is_free_tier"] is False
         assert balanced_res["state"]["phase1_thinking_mode"] == "low"
         assert balanced_res["state"]["phase2_thinking_mode"] == "default"
-        assert balanced_res["state"]["trim_silence"] is False
+        assert balanced_res["state"]["trim_silence"] is True
 
         max_res = bridge.apply_quality_preset("max_quality")
         assert max_res["ok"] is True
@@ -403,13 +403,13 @@ def test_bridge_discard_checkpoint_and_paid_tier_output_costs(
             }
         )
 
-        # Create a matching checkpoint file
+        # Create a matching checkpoint file (trim_silence defaults to True)
         fingerprint = _compute_session_fingerprint(
             audio_file,
             "gemini-2.5-flash",
             chunking,
             "en",
-            trim_silence=False,
+            trim_silence=True,
         )
         ckpt_path = ckpt_dir / f"{fingerprint}.json"
         ckpt_path.write_text(
@@ -545,7 +545,7 @@ def test_bridge_select_input_path_auto_detect_and_events(
             lambda name, payload: emitted.append((name, payload)),
         )
 
-        # Single file auto-detects "file", detects existing notes, saves parent dir
+        # Single file auto-detects "file", emits input_loading first, detects existing notes
         file_res = bridge.select_input_path(str(audio_file), emit_event=True)
         assert file_res["ok"] is True
         assert file_res["input_mode"] == "file"
@@ -553,6 +553,8 @@ def test_bridge_select_input_path_auto_detect_and_events(
         assert file_res["existing_notes_path"] == str(notes_file)
         assert file_res["preflight"]["pending_files"] == 1
         assert bridge._config.last_input_dir == str(session_dir)
+        assert emitted[-2][0] == "input_loading"
+        assert emitted[-2][1]["input_mode"] == "file"
         assert emitted[-1][0] == "input_selected"
         assert emitted[-1][1]["input_mode"] == "file"
 
@@ -666,10 +668,11 @@ def test_attach_drag_and_drop_registers_dom_handlers_and_routes_drops(
         drop_handler.callback(
             {"dataTransfer": {"files": [{"pywebviewFullPath": str(audio_file)}]}}
         )
-        assert len(emitted) == 1
-        assert emitted[0][0] == "input_selected"
-        assert emitted[0][1]["input_mode"] == "file"
-        assert emitted[0][1]["selected_input_path"] == str(audio_file)
+        assert len(emitted) == 2
+        assert emitted[0][0] == "input_loading"
+        assert emitted[1][0] == "input_selected"
+        assert emitted[1][1]["input_mode"] == "file"
+        assert emitted[1][1]["selected_input_path"] == str(audio_file)
 
         # window.dom = None exits cleanly without raising
         no_dom_loaded = _FakeEventSlot()
@@ -763,5 +766,94 @@ def test_bridge_open_external_url_clear_input_and_autosave_guardrails(
             "selected_input_path": "",
             "preflight": None,
         }
+    finally:
+        bridge.shutdown()
+
+
+def test_bridge_run_finished_refreshes_preflight_with_checkpoint(
+    tmp_path: Path,
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run_finished after cancel must refresh preflight asynchronously with checkpoint state."""
+    ckpt_dir = tmp_path / "ckpts"
+    ckpt_dir.mkdir()
+    audio_file = tmp_path / "interrupted.mp3"
+    audio_file.write_bytes(b"MP3")
+
+    converter = MagicMock(spec=AudioConverter)
+    converter.get_audio_duration = AsyncMock(return_value=10800.0)
+    mock_client = MagicMock(spec=GeminiClient)
+    mock_client.get_model_info = AsyncMock(return_value=None)
+
+    bridge = DesktopBridge(
+        config_manager=ConfigManager(config_dir=tmp_config_dir),
+        audio_converter=converter,
+        gemini_client_factory=lambda _: mock_client,
+        checkpoint_dir=ckpt_dir,
+        audio_cache_dir=tmp_path / "audio_cache",
+    )
+    try:
+        bridge.get_initial_state()
+        chunking = ChunkingConfig(
+            enabled=True,
+            is_free_tier=False,
+            chunk_duration_minutes=60,
+            overlap_seconds=60,
+        )
+        bridge.save_settings(
+            {
+                "api_key": "test-key-123",
+                "selected_model": "gemini-4-hydrogen",
+                "output_language": "en",
+                "trim_silence": True,
+                "chunking": chunking.model_dump(mode="json"),
+            }
+        )
+        assert bridge.select_input_path(str(audio_file))["ok"] is True
+
+        emitted: list[tuple[str, dict[str, object]]] = []
+        monkeypatch.setattr(
+            bridge,
+            "_emit_js",
+            lambda name, payload: emitted.append((name, payload)),
+        )
+
+        fingerprint = _compute_session_fingerprint(
+            audio_file,
+            "gemini-4-hydrogen",
+            chunking,
+            "en",
+            trim_silence=True,
+        )
+
+        async def _cancelled_worker_saving_checkpoint(
+            _pipeline: TranscriptionPipeline,
+            _on_progress: object,
+        ) -> BatchSummary:
+            (ckpt_dir / f"{fingerprint}.json").write_text(
+                SessionCheckpoint(
+                    fingerprint=fingerprint,
+                    source_name=audio_file.name,
+                    total_chunks=3,
+                    entries={
+                        1: ChunkCheckpointEntry(
+                            index=1,
+                            start_label="00:00:00",
+                            end_label="01:00:00",
+                            transcript="Chunk 1 transcript",
+                        )
+                    },
+                ).model_dump_json(),
+                encoding="utf-8",
+            )
+            return BatchSummary(processed=0, skipped=0, failed=0, cancelled=True)
+
+        bridge._run_coro(bridge._execute_background_task(_cancelled_worker_saving_checkpoint))
+        finished = [payload for name, payload in emitted if name == "run_finished"][-1]
+        preflight = finished["preflight"]
+        assert isinstance(preflight, dict)
+        assert preflight["files"][0]["checkpoint"]["completed_chunks"] == 1
+        assert preflight["files"][0]["checkpoint"]["total_chunks"] == 3
     finally:
         bridge.shutdown()

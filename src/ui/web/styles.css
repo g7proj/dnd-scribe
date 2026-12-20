@@ -50,7 +50,7 @@
   --danger-soft: rgba(235, 102, 102, 0.13);
   --danger-border: rgba(235, 102, 102, 0.34);
 
-  /* Deterministic 7-color speaker palette (dark obsidian) */
+  /* Deterministic 9-color speaker palette (dark obsidian: DM + 8 players) */
   --speaker-dm: #e5b462;
   --speaker-dm-bg: rgba(216, 162, 74, 0.14);
   --speaker-c0: #7cb4ff;
@@ -65,6 +65,10 @@
   --speaker-c4-bg: rgba(86, 203, 212, 0.13);
   --speaker-c5: #f2a272;
   --speaker-c5-bg: rgba(242, 162, 114, 0.13);
+  --speaker-c6: #b8dc6a;
+  --speaker-c6-bg: rgba(184, 220, 106, 0.13);
+  --speaker-c7: #e694ec;
+  --speaker-c7-bg: rgba(230, 148, 236, 0.13);
 
   --match-bg: rgba(216, 162, 74, 0.32);
   --match-active-bg: rgba(229, 180, 98, 0.72);
@@ -119,7 +123,7 @@
   --danger-soft: rgba(185, 28, 28, 0.09);
   --danger-border: rgba(185, 28, 28, 0.24);
 
-  /* Deterministic 7-color speaker palette (light parchment) */
+  /* Deterministic 9-color speaker palette (light parchment: DM + 8 players) */
   --speaker-dm: #8a520c;
   --speaker-dm-bg: rgba(159, 99, 24, 0.12);
   --speaker-c0: #1e4ea8;
@@ -134,6 +138,10 @@
   --speaker-c4-bg: rgba(14, 105, 116, 0.1);
   --speaker-c5: #9a4116;
   --speaker-c5-bg: rgba(154, 65, 22, 0.1);
+  --speaker-c6: #4d6b10;
+  --speaker-c6-bg: rgba(77, 107, 16, 0.11);
+  --speaker-c7: #8a287e;
+  --speaker-c7-bg: rgba(138, 40, 126, 0.1);
 
   --match-bg: rgba(159, 99, 24, 0.22);
   --match-active-bg: #9f6318;
@@ -893,8 +901,45 @@ textarea {
 }
 
 .dropzone.is-dragover .dropzone-idle-content,
-.dropzone.is-dragover .dropzone-selected {
-  opacity: 0.35;
+.dropzone.is-dragover .dropzone-selected,
+.dropzone.is-loading .dropzone-idle-content,
+.dropzone.is-loading .dropzone-selected {
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.dropzone.is-loading {
+  border-color: var(--accent-border);
+}
+
+.dropzone-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid var(--accent-border);
+  border-top-color: var(--accent);
+  animation: spin 0.75s linear infinite;
+  flex-shrink: 0;
 }
 
 .dropzone-actions {
@@ -1845,6 +1890,16 @@ textarea {
 .speaker-c5 {
   color: var(--speaker-c5);
   background: var(--speaker-c5-bg);
+}
+
+.speaker-c6 {
+  color: var(--speaker-c6);
+  background: var(--speaker-c6-bg);
+}
+
+.speaker-c7 {
+  color: var(--speaker-c7);
+  background: var(--speaker-c7-bg);
 }
 
 mark.note-match {

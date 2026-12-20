@@ -90,7 +90,7 @@ def test_load_defaults_and_env_fallback(
     assert config.summary_prompt == DEFAULT_SUMMARY_PROMPT
     assert config.phase1_thinking_mode == "low"
     assert config.phase2_thinking_mode == "default"
-    assert config.trim_silence is False
+    assert config.trim_silence is True
     assert config.presets == []
 
 
@@ -250,5 +250,6 @@ def test_quality_presets_structure() -> None:
     assert set(QUALITY_PRESETS.keys()) == {"balanced", "free_tier", "max_quality"}
     assert "is_free_tier" not in QUALITY_PRESETS["balanced"]
     assert "is_free_tier" not in QUALITY_PRESETS["max_quality"]
+    assert QUALITY_PRESETS["balanced"]["trim_silence"] is True
     assert QUALITY_PRESETS["free_tier"]["is_free_tier"] is True
     assert QUALITY_PRESETS["free_tier"]["trim_silence"] is True

@@ -37,7 +37,7 @@ QUALITY_PRESETS: dict[str, dict[str, Any]] = {
         "enable_chunking": True,
         "chunk_duration_minutes": 60,
         "chunk_overlap_seconds": 60,
-        "trim_silence": False,
+        "trim_silence": True,
     },
     "free_tier": {
         "is_free_tier": True,
@@ -270,7 +270,7 @@ class AppConfig(BaseModel):
     request_delay_seconds: int = Field(default=65, ge=0, le=300)
     phase1_thinking_mode: str = "low"
     phase2_thinking_mode: str = "default"
-    trim_silence: bool = False
+    trim_silence: bool = True
 
     @property
     def chunking_config(self) -> ChunkingConfig:
