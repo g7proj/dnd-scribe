@@ -35,6 +35,7 @@ from src.core.notes_tools import (
     split_notes_sections,
 )
 from src.core.os_utils import (
+    open_external_url,
     open_path_in_default_app,
     reveal_in_file_manager,
     send_desktop_notification,
@@ -396,6 +397,7 @@ class DesktopBridge:
         trim_silence = bool(payload.get("trim_silence", self._config.trim_silence))
         chunking = _coerce_chunking(payload.get("chunking"), self._config.chunking_config)
         key_changed = cleaned_key != self._config.api_key
+        skip_model_refresh = bool(payload.get("skip_model_refresh", False))
 
         updated = self._config.model_copy(
             update={
@@ -419,6 +421,21 @@ class DesktopBridge:
                 "request_delay_seconds": chunking.request_delay_seconds,
             }
         )
+        preflight_fields = (
+            "selected_model",
+            "summary_model",
+            "output_language",
+            "trim_silence",
+            "enable_chunking",
+            "is_free_tier",
+            "chunk_duration_minutes",
+            "chunk_overlap_seconds",
+            "request_delay_seconds",
+        )
+        preflight_affected = any(
+            getattr(self._config, field) != getattr(updated, field)
+            for field in preflight_fields
+        )
         try:
             self._config_manager.save(updated)
         except DnDScribeError as exc:
@@ -430,12 +447,16 @@ class DesktopBridge:
 
         models_payload: dict[str, Any] | None = None
         keep_open = False
-        if cleaned_key and (not cleaned_model or not self._all_fetched_models or key_changed):
+        if (
+            not skip_model_refresh
+            and cleaned_key
+            and (not cleaned_model or not self._all_fetched_models or key_changed)
+        ):
             models_payload = self.refresh_models(cleaned_key, show_preview)
             if not cleaned_model and models_payload.get("models"):
                 keep_open = True
 
-        if self._selected_input_path is not None:
+        if self._selected_input_path is not None and preflight_affected:
             self.refresh_preflight()
 
         return {
@@ -676,6 +697,25 @@ class DesktopBridge:
             "members": [m.model_dump(mode="json") for m in members],
             "glossary": glossary,
         }
+
+    def clear_input(self) -> dict[str, Any]:
+        """Clear the selected input path and pre-flight report when idle."""
+        with self._input_lock:
+            if self._is_running:
+                return {
+                    "ok": False,
+                    "error_code": "run_in_progress",
+                    "error": "Cannot change input while a transcription is running.",
+                }
+            self._input_mode = "file"
+            self._selected_input_path = None
+            self._last_preflight = None
+            return {
+                "ok": True,
+                "input_mode": "file",
+                "selected_input_path": "",
+                "preflight": None,
+            }
 
     def set_input_mode(self, mode: str) -> dict[str, Any]:
         """Switch between ``'file'`` and ``'folder'`` and clear stale selection."""
@@ -1244,6 +1284,14 @@ class DesktopBridge:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
         return {"ok": True, "glossary": merged}
+
+    def open_external_url(self, url: str) -> dict[str, Any]:
+        """Open an ``http`` or ``https`` link in the user's default browser."""
+        try:
+            open_external_url(url)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        return {"ok": True}
 
     def open_file(self, path_str: str) -> dict[str, Any]:
         """Open a generated file using the operating system's default viewer."""

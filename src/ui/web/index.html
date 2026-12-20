@@ -13,7 +13,7 @@
       <div class="brand">
         <div class="brand-emblem" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
-            <polygon points="16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5" stroke="currentColor" stroke-width="1.8" fill="rgba(229,169,59,0.12)" />
+            <polygon points="16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5" stroke="currentColor" stroke-width="1.8" fill="rgba(216,162,74,0.12)" />
             <polygon points="16,2 25,13 16,21 7,13" stroke="currentColor" stroke-width="1.2" opacity="0.85" />
             <line x1="16" y1="21" x2="16" y2="30" stroke="currentColor" stroke-width="1.2" opacity="0.85" />
             <line x1="7" y1="13" x2="3" y2="22.5" stroke="currentColor" stroke-width="1.1" opacity="0.65" />
@@ -21,19 +21,19 @@
           </svg>
         </div>
         <div>
-          <div class="brand-title">DnD Scribe</div>
-          <div class="brand-subtitle">Session Chronicler</div>
+          <div class="brand-title" data-i18n="brand.title">DnD Scribe</div>
+          <div class="brand-subtitle" data-i18n="brand.subtitle">Session Chronicler</div>
         </div>
       </div>
 
-      <nav class="nav-list" aria-label="Primary Navigation">
+      <nav class="nav-list" aria-label="Primary Navigation" data-i18n-aria-label="nav.label">
         <button class="nav-item active" data-view="transcribe" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
             <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
             <line x1="12" y1="19" x2="12" y2="22" />
           </svg>
-          <span>Transcribe</span>
+          <span data-i18n="nav.transcribe">Transcribe</span>
         </button>
         <button class="nav-item" data-view="roster" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -42,7 +42,7 @@
             <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
             <path d="M16 3.13a4 4 0 0 1 0 7.75" />
           </svg>
-          <span>Party Roster</span>
+          <span data-i18n="nav.roster">Party Roster</span>
           <span class="nav-pill" id="roster-count-pill">0</span>
         </button>
         <button class="nav-item" data-view="settings" type="button">
@@ -50,42 +50,37 @@
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
           </svg>
-          <span>Settings</span>
+          <span data-i18n="nav.settings">Settings</span>
         </button>
       </nav>
 
-      <div class="theme-switcher" role="group" aria-label="Appearance theme">
-        <button class="theme-btn" id="theme-light-btn" type="button" data-theme-value="light" title="Light theme">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-          </svg>
-          <span>Light</span>
+      <div class="sidebar-utilities">
+        <button class="api-health-pill" id="api-health-pill" type="button" data-i18n-title="sidebar.healthTitle" title="Open Settings to configure your Gemini API key and model">
+          <span class="health-dot is-warn" id="api-health-dot" aria-hidden="true"></span>
+          <span class="health-text" id="api-health-text" data-i18n="sidebar.healthSetup">Setup required</span>
         </button>
-        <button class="theme-btn is-active" id="theme-dark-btn" type="button" data-theme-value="dark" title="Dark theme">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-          </svg>
-          <span>Dark</span>
-        </button>
-      </div>
 
-      <div class="sidebar-footer">
-        <div class="status-row">
-          <span class="status-label">Active Model</span>
-          <span class="status-value" id="sidebar-model">Not selected</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">API Context</span>
-          <span class="status-value muted" id="sidebar-context">—</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Language</span>
-          <span class="status-value" id="sidebar-language">Auto</span>
-        </div>
-        <div class="status-row">
-          <span class="status-label">Free Tier Split</span>
-          <span class="badge badge-muted" id="sidebar-chunking">Off</span>
+        <div class="utility-controls">
+          <div class="theme-switcher" role="group" aria-label="Appearance theme" data-i18n-aria-label="theme.label">
+            <button class="theme-btn" id="theme-light-btn" type="button" data-theme-value="light" data-i18n-title="theme.lightTitle" title="Parchment light theme">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+              <span data-i18n="theme.light">Light</span>
+            </button>
+            <button class="theme-btn is-active" id="theme-dark-btn" type="button" data-theme-value="dark" data-i18n-title="theme.darkTitle" title="Obsidian dark theme">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+              <span data-i18n="theme.dark">Dark</span>
+            </button>
+          </div>
+
+          <div class="lang-switcher" role="group" aria-label="Interface language" data-i18n-aria-label="lang.label">
+            <button class="lang-btn is-active" id="lang-en-btn" type="button" data-lang-value="en" data-i18n="lang.en">EN</button>
+            <button class="lang-btn" id="lang-it-btn" type="button" data-lang-value="it" data-i18n="lang.it">IT</button>
+          </div>
         </div>
       </div>
     </aside>
@@ -96,43 +91,97 @@
       <section class="view active" id="view-transcribe">
         <header class="view-header">
           <div>
-            <h1>Session Transcription</h1>
-            <p class="subtitle">Diarized transcripts &amp; structured Markdown session notes</p>
+            <h1 data-i18n="transcribe.title">Session Transcription</h1>
+            <p class="subtitle" data-i18n="transcribe.subtitle">Diarized transcripts &amp; structured Markdown session notes</p>
           </div>
           <div class="header-actions">
             <label class="inline-select">
-              <span>Output Language</span>
+              <span data-i18n="transcribe.activeCampaign">Campaign</span>
+              <select id="quick-preset-select"></select>
+            </label>
+            <label class="inline-select">
+              <span data-i18n="transcribe.outputLanguage">Output Language</span>
               <select id="quick-language-select"></select>
             </label>
           </div>
         </header>
 
-        <!-- Input Selection Card -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2>Session Audio Source</h2>
-              <p class="card-hint" id="mode-hint">Audio is normalized to mono 64 kbps MP3 in a temp folder before upload.</p>
+        <!-- Guided 3-Step Onboarding Card -->
+        <div class="card onboarding-card hidden" id="onboarding-card">
+          <div>
+            <h2 data-i18n="onboarding.title">Welcome to DnD Scribe</h2>
+            <p class="card-hint" data-i18n="onboarding.subtitle">Complete these quick steps to transcribe your first tabletop session.</p>
+          </div>
+          <div class="onboarding-steps">
+            <div class="onboarding-step">
+              <span class="step-check" id="onboard-step-key">1</span>
+              <div>
+                <div class="onboarding-step-title" data-i18n="onboarding.step1Title">Enter your Gemini API Key</div>
+                <p class="onboarding-step-desc" data-i18n="onboarding.step1Desc">Create a free or paid key in Google AI Studio and paste it in Settings.</p>
+                <a class="external-link" href="https://aistudio.google.com/apikey" data-external-url="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" data-i18n="onboarding.step1Link">Get API key at Google AI Studio</a>
+              </div>
             </div>
-            <div class="segmented" role="group" aria-label="Input Mode">
-              <button class="seg-btn active" id="mode-file-btn" data-mode="file" type="button">Single File</button>
-              <button class="seg-btn" id="mode-folder-btn" data-mode="folder" type="button">Batch Folder</button>
+            <div class="onboarding-step">
+              <span class="step-check" id="onboard-step-model">2</span>
+              <div>
+                <div class="onboarding-step-title" data-i18n="onboarding.step2Title">Choose a Gemini Model</div>
+                <p class="onboarding-step-desc" data-i18n="onboarding.step2Desc">Click Load Models in Settings and pick a Gemini 4+ model.</p>
+              </div>
+            </div>
+            <div class="onboarding-step">
+              <span class="step-check" id="onboard-step-roster">3</span>
+              <div>
+                <div class="onboarding-step-title" data-i18n="onboarding.step3Title">Add your Party Roster (optional)</div>
+                <p class="onboarding-step-desc" data-i18n="onboarding.step3Desc">Help speaker diarization recognize players, characters, and your DM.</p>
+              </div>
             </div>
           </div>
+          <div class="onboarding-actions">
+            <button class="btn btn-primary btn-sm" id="onboard-settings-btn" type="button" data-i18n="onboarding.openSettings">Open Settings</button>
+            <button class="btn btn-secondary btn-sm" id="onboard-roster-btn" type="button" data-i18n="onboarding.openRoster">Open Party Roster</button>
+          </div>
+        </div>
 
-          <div class="picker-zone" id="browse-trigger">
-            <div class="picker-icon">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M9 18V5l12-2v13" />
-                <circle cx="6" cy="18" r="3" />
-                <circle cx="18" cy="16" r="3" />
-              </svg>
+        <!-- Hero Dropzone Card -->
+        <div class="card">
+          <div class="dropzone" id="dropzone">
+            <div class="dropzone-drag-hint" data-i18n="transcribe.dropzoneDragOver">Release to inspect and prepare your recording</div>
+
+            <div class="dropzone-idle-content" id="dropzone-idle">
+              <div class="dropzone-icon" style="margin: 0 auto 8px;">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+              </div>
+              <div class="dropzone-title" data-i18n="transcribe.dropzoneTitle">Drop an audio file or session folder here</div>
+              <div class="dropzone-hint" data-i18n="transcribe.dropzoneHint">Supports .aac, .m4a, .wav, .mp3, .ogg — mode is detected automatically</div>
+              <div class="dropzone-actions">
+                <button class="btn btn-primary btn-sm" id="browse-file-btn" type="button" data-i18n="transcribe.browseFile">Browse Audio File</button>
+                <button class="btn btn-secondary btn-sm" id="browse-folder-btn" type="button" data-i18n="transcribe.browseFolder">Browse Session Folder</button>
+              </div>
             </div>
-            <div class="picker-meta">
-              <div class="picker-title" id="selected-path-label">No audio file selected</div>
-              <div class="picker-sub" id="selected-path-sub">Click to browse (.aac, .m4a, .wav, .mp3, .ogg)</div>
+
+            <div class="dropzone-selected hidden" id="dropzone-selected">
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+              </div>
+              <div class="dropzone-selected-meta">
+                <div class="dropzone-selected-top">
+                  <span class="badge badge-accent" id="selected-mode-badge">Single File</span>
+                  <div class="picker-title" id="selected-path-label"></div>
+                </div>
+                <div class="picker-sub" id="selected-path-sub"></div>
+              </div>
+              <div class="dropzone-selected-actions">
+                <button class="btn btn-secondary btn-sm" id="clear-input-btn" type="button" data-i18n="transcribe.clearInput">Clear</button>
+              </div>
             </div>
-            <button class="btn btn-secondary" id="browse-btn" type="button">Browse File</button>
           </div>
 
           <div class="batch-options hidden" id="batch-options-row">
@@ -141,57 +190,62 @@
                 <input type="checkbox" id="overwrite-existing-toggle" />
                 <span class="toggle-slider" aria-hidden="true"></span>
               </span>
-              <span>Overwrite existing <code>*_notes.md</code> files in batch folder</span>
+              <span data-i18n="transcribe.overwriteBatch">Overwrite existing *_notes.md files in batch folder</span>
             </label>
           </div>
         </div>
 
-        <!-- Pre-Flight Queue Card -->
+        <!-- Human-Friendly Pre-Flight Summary Card -->
         <div class="card hidden" id="preflight-card">
           <div class="card-header">
-            <div>
-              <h2>Pre-Flight Queue &amp; Token Estimate</h2>
-              <p class="card-hint" id="preflight-api-context">Waiting for Gemini API model metadata...</p>
-            </div>
+            <h2 data-i18n="preflight.title">Pre-Flight Summary</h2>
             <div class="stat-pills" id="preflight-stats"></div>
           </div>
 
           <div class="warning-banner hidden" id="preflight-warning-banner">
             <div class="warning-text" id="preflight-warning-text"></div>
-            <button class="btn btn-gold-sm hidden" id="enable-chunking-quick-btn" type="button">Enable Free Tier Mode</button>
+            <button class="btn btn-gold-sm hidden" id="enable-chunking-quick-btn" type="button" data-i18n="preflight.enableChunking">Enable Chunking</button>
           </div>
 
+          <div class="checkpoint-list hidden" id="preflight-checkpoints"></div>
+
           <div class="queue-list" id="preflight-queue-list"></div>
+
+          <details class="preflight-tech-details">
+            <summary data-i18n="preflight.techDetailsSummary">Technical details (API context &amp; token limits)</summary>
+            <p id="preflight-api-context"></p>
+          </details>
         </div>
 
-        <!-- Primary Action Bar & Progress Stepper -->
+        <!-- Execution Card & Collapsible Activity Log -->
         <div class="card">
           <div class="run-controls">
             <div class="run-buttons">
               <button class="btn btn-primary" id="start-btn" type="button">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
                   <polygon points="6 4 20 12 6 20 6 4" />
                 </svg>
-                <span>Start Transcription</span>
+                <span data-i18n="pipeline.start">Start Transcription</span>
               </button>
-              <button class="btn btn-danger hidden" id="cancel-btn" type="button">Cancel Run</button>
+              <button class="btn btn-danger hidden" id="cancel-btn" type="button" data-i18n="pipeline.cancel">Cancel Run</button>
             </div>
             <div class="run-status-pill">
-              <span class="badge badge-muted" id="run-stage-badge">Idle</span>
+              <span class="elapsed-timer hidden" id="run-elapsed-timer">00:00</span>
+              <span class="badge badge-muted" id="run-stage-badge" data-i18n="pipeline.stageIdle">Idle</span>
               <span class="muted small" id="run-file-counter"></span>
             </div>
           </div>
 
           <div class="stepper" id="pipeline-stepper">
-            <div class="step" data-step="convert"><span class="step-dot"></span><span>Convert</span></div>
+            <div class="step" data-step="convert"><span class="step-dot"></span><span data-i18n="pipeline.stepConvert">Convert</span></div>
             <div class="step-line"></div>
-            <div class="step" data-step="split"><span class="step-dot"></span><span>Split</span></div>
+            <div class="step" data-step="split"><span class="step-dot"></span><span data-i18n="pipeline.stepSplit">Split</span></div>
             <div class="step-line"></div>
-            <div class="step" data-step="upload"><span class="step-dot"></span><span>Upload</span></div>
+            <div class="step" data-step="upload"><span class="step-dot"></span><span data-i18n="pipeline.stepUpload">Upload</span></div>
             <div class="step-line"></div>
-            <div class="step" data-step="generate"><span class="step-dot"></span><span>Transcribe</span></div>
+            <div class="step" data-step="generate"><span class="step-dot"></span><span data-i18n="pipeline.stepTranscribe">Transcribe</span></div>
             <div class="step-line"></div>
-            <div class="step" data-step="save"><span class="step-dot"></span><span>Save</span></div>
+            <div class="step" data-step="save"><span class="step-dot"></span><span data-i18n="pipeline.stepSave">Save</span></div>
           </div>
 
           <div class="progress-track">
@@ -200,35 +254,96 @@
 
           <div class="cooldown-banner hidden" id="cooldown-banner"></div>
 
-          <details class="log-details" id="log-details" open>
+          <details class="log-details" id="log-details">
             <summary>
-              <span>Activity Log</span>
+              <span class="log-summary-left">
+                <span class="log-chevron" aria-hidden="true">&#9656;</span>
+                <span data-i18n="pipeline.logTitle">Technical Details / Activity Log</span>
+              </span>
               <div class="log-actions">
-                <button class="btn-link" id="copy-logs-btn" type="button">Copy</button>
-                <button class="btn-link" id="clear-logs-btn" type="button">Clear</button>
+                <button class="btn-link" id="copy-logs-btn" type="button" data-i18n="pipeline.copyLogs">Copy</button>
+                <button class="btn-link" id="clear-logs-btn" type="button" data-i18n="pipeline.clearLogs">Clear</button>
               </div>
             </summary>
             <div class="log-stream" id="log-stream"></div>
           </details>
         </div>
 
-        <!-- Generated Notes Preview Card -->
-        <div class="card hidden" id="notes-preview-card">
+        <!-- Enhanced Notes Reader Card -->
+        <div class="card notes-card hidden" id="notes-preview-card">
           <div class="card-header">
-            <div>
-              <h2>Generated Session Notes</h2>
-              <p class="card-hint" id="preview-file-path"></p>
-              <span class="badge badge-muted hidden" id="preview-usage-badge"></span>
+            <div style="min-width: 0;">
+              <h2 data-i18n="notes.title">Generated Session Notes</h2>
+              <p class="card-hint" id="preview-file-path" style="word-break: break-all;"></p>
+              <div class="preview-badges">
+                <span class="badge badge-muted hidden" id="preview-usage-badge"></span>
+                <span class="badge badge-accent hidden" id="preview-cost-badge"></span>
+              </div>
             </div>
             <div class="preview-actions">
-              <button class="btn btn-secondary btn-sm" id="regenerate-summary-btn" type="button">Regenerate Summary</button>
-              <button class="btn btn-secondary btn-sm" id="copy-notes-btn" type="button">Copy Markdown</button>
-              <button class="btn btn-secondary btn-sm" id="open-file-btn" type="button">Open File</button>
-              <button class="btn btn-secondary btn-sm" id="open-folder-btn" type="button">Open Folder</button>
+              <button class="btn btn-primary btn-sm" id="copy-recap-btn" type="button" data-i18n="notes.copyRecap">Copy Recap</button>
+              <button class="btn btn-secondary btn-sm" id="copy-notes-btn" type="button" data-i18n="notes.copyMarkdown">Copy Markdown</button>
+              <button class="btn btn-secondary btn-sm" id="regenerate-summary-btn" type="button" data-i18n="notes.regenerateSummary">Regenerate Summary</button>
+              <button class="btn btn-secondary btn-sm" id="open-file-btn" type="button" data-i18n="notes.openFile">Open File</button>
+              <button class="btn btn-secondary btn-sm" id="open-folder-btn" type="button" data-i18n="notes.openFolder">Open Folder</button>
+              <button class="btn btn-secondary btn-sm" id="fullscreen-notes-btn" type="button" data-i18n="notes.fullscreen">Fullscreen</button>
             </div>
           </div>
+
           <div class="preview-tabs hidden" id="preview-tabs"></div>
+
+          <div class="notes-toolbar">
+            <div class="section-tabs" id="notes-section-tabs" role="tablist">
+              <button class="section-tab-btn active" type="button" data-section="summary" data-i18n="notes.tabSummary">Summary</button>
+              <button class="section-tab-btn" type="button" data-section="transcript" data-i18n="notes.tabTranscript">Transcript</button>
+              <button class="section-tab-btn" type="button" data-section="full" data-i18n="notes.tabFull">Full</button>
+            </div>
+
+            <div class="notes-search-bar">
+              <div class="notes-search-input-wrap">
+                <input type="text" id="notes-search-input" data-i18n-placeholder="notes.searchPlaceholder" placeholder="Search in notes..." />
+                <span class="search-count" id="notes-search-count"></span>
+                <button class="icon-btn-xs" id="notes-search-prev-btn" type="button" data-i18n-title="notes.searchPrevTitle" title="Previous match">&#8593;</button>
+                <button class="icon-btn-xs" id="notes-search-next-btn" type="button" data-i18n-title="notes.searchNextTitle" title="Next match">&#8595;</button>
+                <button class="icon-btn-xs" id="notes-search-clear-btn" type="button" data-i18n-title="notes.searchClearTitle" title="Clear search">&times;</button>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="toggle-quickfix-btn" type="button" data-i18n="notes.quickfixToggle">Quick Fix</button>
+            </div>
+          </div>
+
+          <div class="quickfix-panel hidden" id="quickfix-panel">
+            <div class="quickfix-row">
+              <input type="text" id="quickfix-find-input" data-i18n-placeholder="notes.quickfixFindPlaceholder" placeholder="Find misspelled name..." />
+              <input type="text" id="quickfix-replace-input" data-i18n-placeholder="notes.quickfixReplacePlaceholder" placeholder="Replace with..." />
+            </div>
+            <div class="quickfix-row" style="justify-content: space-between;">
+              <div class="quickfix-row">
+                <label class="quickfix-check">
+                  <input type="checkbox" id="quickfix-case-check" />
+                  <span data-i18n="notes.quickfixCaseSensitive">Case sensitive</span>
+                </label>
+                <label class="quickfix-check">
+                  <input type="checkbox" id="quickfix-word-check" />
+                  <span data-i18n="notes.quickfixWholeWord">Whole word</span>
+                </label>
+                <span class="badge badge-muted" id="quickfix-match-count">0 found</span>
+              </div>
+              <button class="btn btn-primary btn-sm" id="quickfix-apply-btn" type="button" data-i18n="notes.quickfixApply">Replace &amp; Save</button>
+            </div>
+          </div>
+
           <article class="markdown-preview" id="markdown-preview"></article>
+
+          <div class="glossary-suggestions-box hidden" id="glossary-suggestions-box">
+            <div class="glossary-suggestions-header">
+              <div>
+                <div class="glossary-suggestions-title" data-i18n="notes.glossaryTitle">Suggested Glossary Terms</div>
+                <p class="card-hint" data-i18n="notes.glossaryHint">Offline suggestions detected from this summary — click to add to your campaign glossary.</p>
+              </div>
+              <button class="btn btn-gold-sm" id="add-all-glossary-btn" type="button" data-i18n="notes.glossaryAddAll">Add All</button>
+            </div>
+            <div class="glossary-chips" id="glossary-suggestions-list"></div>
+          </div>
         </div>
       </section>
 
@@ -236,46 +351,46 @@
       <section class="view" id="view-roster">
         <header class="view-header">
           <div>
-            <h1>Party Roster</h1>
-            <p class="subtitle">Configure players, characters, and the Dungeon Master for accurate speaker diarization</p>
+            <h1 data-i18n="roster.title">Party Roster</h1>
+            <p class="subtitle" data-i18n="roster.subtitle">Configure players, characters, and the Dungeon Master for accurate speaker diarization</p>
           </div>
         </header>
 
         <div class="card">
           <div class="preset-bar">
             <label class="field-group">
-              <span>Campaign Preset</span>
+              <span data-i18n="roster.campaignPreset">Campaign Preset</span>
               <select id="preset-select"></select>
             </label>
             <label class="field-group">
-              <span>Preset Name</span>
-              <input type="text" id="preset-name-input" placeholder="e.g. Curse of Strahd" />
+              <span data-i18n="roster.presetName">Preset Name</span>
+              <input type="text" id="preset-name-input" data-i18n-placeholder="roster.presetNamePlaceholder" placeholder="e.g. Curse of Strahd" />
             </label>
             <div class="preset-buttons">
-              <button class="btn btn-secondary" id="save-preset-btn" type="button">Save Preset</button>
-              <button class="btn btn-danger-outline" id="delete-preset-btn" type="button">Delete</button>
+              <button class="btn btn-secondary" id="save-preset-btn" type="button" data-i18n="roster.savePreset">Save Preset</button>
+              <button class="btn btn-danger-outline" id="delete-preset-btn" type="button" data-i18n="roster.deletePreset">Delete</button>
             </div>
           </div>
 
           <div class="roster-head">
-            <span>Player Name</span>
-            <span>Character Name</span>
-            <span class="center">DM</span>
+            <span data-i18n="roster.playerHeader">Player Name</span>
+            <span data-i18n="roster.characterHeader">Character Name</span>
+            <span class="center" data-i18n="roster.dmHeader">DM</span>
             <span></span>
           </div>
           <div class="roster-rows" id="roster-rows"></div>
-          <button class="btn-add-dashed" id="add-member-btn" type="button">+ Add Participant</button>
-          <p class="card-hint">Changes to the active roster are saved automatically and applied to the next transcription.</p>
+          <button class="btn-add-dashed" id="add-member-btn" type="button" data-i18n="roster.addParticipant">+ Add Participant</button>
+          <p class="card-hint" data-i18n="roster.autoSaveHint">Changes to the active roster are saved automatically and applied to the next transcription.</p>
         </div>
 
         <div class="card">
           <div>
-            <h2>Campaign Glossary / Canonical Names</h2>
-            <p class="card-hint">List recurring NPCs, deities, factions, or locations with exact spellings to prevent phonetic drift across chunks.</p>
+            <h2 data-i18n="roster.glossaryTitle">Campaign Glossary / Canonical Names</h2>
+            <p class="card-hint" data-i18n="roster.glossaryHint">List recurring NPCs, deities, factions, or locations with exact spellings to prevent phonetic drift across chunks.</p>
           </div>
           <label class="field-group">
-            <span>Canonical Names &amp; Terms (Optional)</span>
-            <textarea id="campaign-glossary-textarea" rows="4" placeholder="e.g. Osgel, Tirin, Waterdeep, Lathander — one per line or comma-separated"></textarea>
+            <span data-i18n="roster.glossaryLabel">Canonical Names &amp; Terms (Optional)</span>
+            <textarea id="campaign-glossary-textarea" rows="4" data-i18n-placeholder="roster.glossaryPlaceholder" placeholder="e.g. Osgel, Tirin, Waterdeep, Lathander — one per line or comma-separated"></textarea>
           </label>
         </div>
       </section>
@@ -284,159 +399,237 @@
       <section class="view" id="view-settings">
         <header class="view-header">
           <div>
-            <h1>Settings</h1>
-            <p class="subtitle">Gemini API authentication, Gemini 4+ model selection, and Free Tier chunking</p>
+            <h1 data-i18n="settings.title">Settings</h1>
+            <p class="subtitle" data-i18n="settings.subtitle">Gemini API authentication, quality presets, language, and pipeline tuning</p>
           </div>
-          <button class="btn btn-primary" id="save-settings-btn" type="button">Save Settings</button>
+          <span class="autosave-pill" id="autosave-status" data-i18n="settings.autoSaveSaved">Saved</span>
         </header>
 
-        <div class="settings-grid">
-          <div class="card">
-            <h2>Google Gemini API &amp; Model</h2>
-            <label class="field-group">
-              <span>Gemini API Key</span>
-              <div class="input-with-action">
-                <input type="password" id="api-key-input" placeholder="Paste your Google AI Studio key" autocomplete="off" />
-                <button class="btn btn-secondary btn-sm" id="toggle-key-vis-btn" type="button">Show</button>
-              </div>
-            </label>
+        <div class="subtabs" role="tablist">
+          <button class="subtab-btn active" id="settings-tab-basic-btn" type="button" data-settings-tab="basic" data-i18n="settings.tabBasic">Basic</button>
+          <button class="subtab-btn" id="settings-tab-advanced-btn" type="button" data-settings-tab="advanced" data-i18n="settings.tabAdvanced">Advanced</button>
+        </div>
 
-            <div class="model-toolbar">
-              <button class="btn btn-secondary" id="load-models-btn" type="button">Load Models</button>
-              <span class="small muted" id="models-status-text"></span>
+        <!-- BASIC SETTINGS TAB -->
+        <div class="settings-tabpanel active" id="settings-tab-basic">
+          <div class="settings-grid">
+            <div class="card">
+              <h2 data-i18n="settings.apiCardTitle">Google Gemini API &amp; Model</h2>
+              <label class="field-group">
+                <div class="field-label-row">
+                  <span data-i18n="settings.apiKeyLabel">Gemini API Key</span>
+                  <a class="external-link" href="https://aistudio.google.com/apikey" data-external-url="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" data-i18n="settings.getApiKeyLink">Get a key from Google AI Studio</a>
+                </div>
+                <div class="input-with-action">
+                  <input type="password" id="api-key-input" data-i18n-placeholder="settings.apiKeyPlaceholder" placeholder="Paste your Google AI Studio key" autocomplete="off" />
+                  <button class="btn btn-secondary btn-sm" id="toggle-key-vis-btn" type="button" data-i18n="settings.showKey">Show</button>
+                </div>
+              </label>
+
+              <div class="model-toolbar">
+                <button class="btn btn-secondary" id="load-models-btn" type="button" data-i18n="settings.loadModels">Load Models</button>
+                <span class="small muted" id="models-status-text"></span>
+              </div>
+
+              <label class="field-group">
+                <span data-i18n="settings.modelLabel">Gemini Model (4+)</span>
+                <select id="model-select">
+                  <option value="" data-i18n="settings.modelEmpty">Enter API key and click Load Models</option>
+                </select>
+              </label>
             </div>
 
-            <label class="field-group">
-              <span>Gemini Model (4+)</span>
-              <select id="model-select">
-                <option value="">Enter API key and click Load Models</option>
-              </select>
-            </label>
+            <div class="card">
+              <h2 data-i18n="settings.langAlertsTitle">Languages &amp; Completion Alerts</h2>
+              <div class="dual-grid">
+                <label class="field-group">
+                  <span data-i18n="settings.uiLanguageLabel">Interface Language</span>
+                  <select id="settings-ui-language-select">
+                    <option value="en" data-i18n="lang.english">English</option>
+                    <option value="it" data-i18n="lang.italian">Italiano</option>
+                  </select>
+                </label>
+                <label class="field-group">
+                  <span data-i18n="settings.outputLanguageLabel">Default Output Language</span>
+                  <select id="settings-language-select"></select>
+                </label>
+              </div>
 
-            <label class="field-group">
-              <span>Phase 2 Summary Model (Optional)</span>
-              <select id="summary-model-select">
-                <option value="">Same as Phase 1 model</option>
-              </select>
-            </label>
+              <div class="alerts-stack">
+                <label class="switch-label">
+                  <span class="toggle-control">
+                    <input type="checkbox" id="notify-complete-toggle" />
+                    <span class="toggle-slider" aria-hidden="true"></span>
+                  </span>
+                  <span data-i18n="settings.notifyComplete">Desktop notification when finished</span>
+                </label>
 
-            <label class="switch-label">
-              <span class="toggle-control">
-                <input type="checkbox" id="show-preview-toggle" />
-                <span class="toggle-slider" aria-hidden="true"></span>
-              </span>
-              <span>Show preview &amp; dated models</span>
-            </label>
-
-            <label class="field-group">
-              <span>Default Output Language</span>
-              <select id="settings-language-select"></select>
-            </label>
-
-            <div class="dual-grid">
-              <label class="field-group">
-                <span>Phase 1 Thinking (Audio)</span>
-                <select id="phase1-thinking-select">
-                  <option value="low">Low (Recommended)</option>
-                  <option value="off">Off / Minimal (Lowest cost)</option>
-                  <option value="default">Model Default</option>
-                </select>
-              </label>
-              <label class="field-group">
-                <span>Phase 2 Thinking (Summary)</span>
-                <select id="phase2-thinking-select">
-                  <option value="default">Model Default</option>
-                  <option value="high">High Reasoning</option>
-                  <option value="low">Low</option>
-                  <option value="off">Off / Minimal</option>
-                </select>
-              </label>
+                <label class="switch-label">
+                  <span class="toggle-control">
+                    <input type="checkbox" id="sound-complete-toggle" />
+                    <span class="toggle-slider" aria-hidden="true"></span>
+                  </span>
+                  <span data-i18n="settings.soundComplete">Gentle chime sound when finished</span>
+                </label>
+              </div>
             </div>
           </div>
 
           <div class="card">
-            <h2>Free Tier / Long Audio Chunking</h2>
-            <p class="card-hint">60-minute silence-aligned chunking is enabled by default on all plans to prevent compression and hallucinations on long sessions.</p>
+            <h2 data-i18n="settings.planPresetsTitle">API Plan &amp; Quality Presets</h2>
 
             <div class="field-group">
-              <span>API Plan</span>
+              <span data-i18n="settings.apiPlanLabel">API Plan</span>
               <div class="segmented" role="group" aria-label="Gemini API Plan">
-                <button class="seg-btn active" id="plan-free-btn" type="button" data-plan="free">Free Tier</button>
-                <button class="seg-btn" id="plan-paid-btn" type="button" data-plan="paid">Paid Tier</button>
+                <button class="seg-btn active" id="plan-free-btn" type="button" data-plan="free" data-i18n="settings.planFree">Free Tier</button>
+                <button class="seg-btn" id="plan-paid-btn" type="button" data-plan="paid" data-i18n="settings.planPaid">Paid Tier</button>
               </div>
             </div>
 
-            <div class="notice-banner notice-warning" id="tier-notice-box" role="note">
+            <div class="notice-banner notice-warning" id="tier-notice-box" role="note" data-i18n="settings.freeTierNotice">
               Privacy Notice: Under Google's Gemini API Free Tier terms, audio files and prompts sent to the API may be used by Google to train and improve its models. Switch to a Paid Tier (billing enabled) if you want your recordings excluded from model training.
             </div>
 
-            <label class="switch-label">
-              <span class="toggle-control">
-                <input type="checkbox" id="trim-silence-toggle" />
-                <span class="toggle-slider" aria-hidden="true"></span>
-              </span>
-              <span>Trim long silences (&gt; 2.5s) before uploading</span>
-            </label>
-            <p class="field-hint">Conservative RMS filter keeps 0.75s margins around speech to avoid cutting soft syllables while trimming bathroom breaks or rule lookups.</p>
+            <div class="field-group">
+              <span data-i18n="settings.qualityPresetsLabel">One-Click Quality Presets</span>
+              <div class="quality-presets-grid">
+                <button class="quality-preset-card" type="button" data-quality-preset="balanced">
+                  <div class="preset-card-top">
+                    <span class="preset-card-title" data-i18n="settings.presetBalancedTitle">Balanced</span>
+                    <span class="badge badge-accent" data-i18n="settings.presetBalancedBadge">Recommended</span>
+                  </div>
+                  <span class="preset-card-desc" data-i18n="settings.presetBalancedDesc">Low Phase 1 thinking, default summary, 60m chunking. Keeps your current API plan.</span>
+                </button>
 
-            <label class="switch-label">
-              <span class="toggle-control">
-                <input type="checkbox" id="chunking-enabled-toggle" />
-                <span class="toggle-slider" aria-hidden="true"></span>
-              </span>
-              <span>Split long audio into chunks (recommended for all plans)</span>
-            </label>
+                <button class="quality-preset-card" type="button" data-quality-preset="free_tier">
+                  <div class="preset-card-top">
+                    <span class="preset-card-title" data-i18n="settings.presetFreeTitle">Economy / Free Tier</span>
+                    <span class="badge badge-info" data-i18n="settings.presetFreeBadge">Low Cost</span>
+                  </div>
+                  <span class="preset-card-desc" data-i18n="settings.presetFreeDesc">Switches to Free Tier with 65s cooldown, off/low thinking, and silence trimming.</span>
+                </button>
 
-            <div class="triple-grid" id="chunking-fields">
-              <label class="field-group">
-                <span>Chunk (min)</span>
-                <input type="number" id="chunk-minutes-input" min="10" max="180" value="60" />
-              </label>
-              <label class="field-group">
-                <span>Overlap (sec)</span>
-                <input type="number" id="chunk-overlap-input" min="0" max="300" value="60" />
-              </label>
-              <label class="field-group">
-                <span>Cooldown (sec)</span>
-                <input type="number" id="chunk-delay-input" min="0" max="300" value="65" />
-                <span class="field-hint hidden" id="cooldown-paid-hint">Disabled on Paid Tier — chunks run back-to-back</span>
-              </label>
+                <button class="quality-preset-card" type="button" data-quality-preset="max_quality">
+                  <div class="preset-card-top">
+                    <span class="preset-card-title" data-i18n="settings.presetMaxTitle">Maximum Quality</span>
+                    <span class="badge badge-muted" data-i18n="settings.presetMaxBadge">Deep</span>
+                  </div>
+                  <span class="preset-card-desc" data-i18n="settings.presetMaxDesc">Default Phase 1 thinking and high Phase 2 reasoning. Keeps your current API plan.</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="card">
-          <details class="prompt-details">
-            <summary>
-              <div>
-                <strong>Advanced Prompts (2-Phase Pipeline)</strong>
-                <span class="small muted">Customize Phase 1 &amp; Phase 2 prompts while preserving <code>{party_info}</code>, <code>{output_language}</code>, and <code>{campaign_glossary}</code></span>
-              </div>
-            </summary>
-            <div class="prompt-body">
-              <div class="prompt-section">
-                <div class="prompt-section-header">
-                  <div>
-                    <strong>1. Chunk Diarization Prompt</strong>
-                    <p class="card-hint">Phase 1 (Audio): Produces only the cleaned, diarized transcript per chunk without intermediate summaries.</p>
-                  </div>
-                  <button class="btn btn-secondary btn-sm" id="reset-chunk-prompt-btn" type="button">Reset to Default</button>
-                </div>
-                <textarea id="chunk-prompt-textarea" rows="9"></textarea>
-              </div>
+        <!-- ADVANCED SETTINGS TAB -->
+        <div class="settings-tabpanel" id="settings-tab-advanced">
+          <div class="settings-grid">
+            <div class="card">
+              <h2 data-i18n="settings.advancedModelTitle">Model &amp; Reasoning Controls</h2>
 
-              <div class="prompt-section">
-                <div class="prompt-section-header">
-                  <div>
-                    <strong>2. Final Summary Prompt</strong>
-                    <p class="card-hint">Phase 2 (Text-Only): Generates the single unified <code>## 1. Structured Session Summary</code> from the full merged transcript.</p>
-                  </div>
-                  <button class="btn btn-secondary btn-sm" id="reset-summary-prompt-btn" type="button">Reset to Default</button>
-                </div>
-                <textarea id="summary-prompt-textarea" rows="9"></textarea>
+              <label class="field-group">
+                <span data-i18n="settings.summaryModelLabel">Phase 2 Summary Model (Optional)</span>
+                <select id="summary-model-select">
+                  <option value="" data-i18n="settings.sameAsPhase1">Same as Phase 1 model</option>
+                </select>
+              </label>
+
+              <label class="switch-label">
+                <span class="toggle-control">
+                  <input type="checkbox" id="show-preview-toggle" />
+                  <span class="toggle-slider" aria-hidden="true"></span>
+                </span>
+                <span data-i18n="settings.showPreviewModels">Show preview &amp; dated models</span>
+              </label>
+
+              <div class="dual-grid">
+                <label class="field-group">
+                  <span data-i18n="settings.phase1ThinkingLabel">Phase 1 Thinking (Audio)</span>
+                  <select id="phase1-thinking-select">
+                    <option value="low" data-i18n="settings.thinkingLowRecommended">Low (Recommended)</option>
+                    <option value="off" data-i18n="settings.thinkingOffLowest">Off / Minimal (Lowest cost)</option>
+                    <option value="default" data-i18n="settings.thinkingDefault">Model Default</option>
+                  </select>
+                </label>
+                <label class="field-group">
+                  <span data-i18n="settings.phase2ThinkingLabel">Phase 2 Thinking (Summary)</span>
+                  <select id="phase2-thinking-select">
+                    <option value="default" data-i18n="settings.thinkingDefault">Model Default</option>
+                    <option value="high" data-i18n="settings.thinkingHigh">High Reasoning</option>
+                    <option value="low" data-i18n="settings.thinkingLow">Low</option>
+                    <option value="off" data-i18n="settings.thinkingOff">Off / Minimal</option>
+                  </select>
+                </label>
               </div>
             </div>
-          </details>
+
+            <div class="card">
+              <h2 data-i18n="settings.audioChunkingTitle">Audio Preprocessing &amp; Chunking</h2>
+              <p class="card-hint" data-i18n="settings.audioChunkingHint">60-minute silence-aligned chunking is enabled by default on all plans to prevent compression and hallucinations on long sessions.</p>
+
+              <label class="switch-label">
+                <span class="toggle-control">
+                  <input type="checkbox" id="trim-silence-toggle" />
+                  <span class="toggle-slider" aria-hidden="true"></span>
+                </span>
+                <span data-i18n="settings.trimSilence">Trim long silences (&gt; 2.5s) before uploading</span>
+              </label>
+              <p class="field-hint" data-i18n="settings.trimSilenceHint">Conservative RMS filter keeps 0.75s margins around speech to preserve soft syllables while removing long pauses.</p>
+
+              <label class="switch-label">
+                <span class="toggle-control">
+                  <input type="checkbox" id="chunking-enabled-toggle" />
+                  <span class="toggle-slider" aria-hidden="true"></span>
+                </span>
+                <span data-i18n="settings.enableChunking">Split long audio into chunks (recommended for all plans)</span>
+              </label>
+
+              <div class="triple-grid" id="chunking-fields">
+                <label class="field-group">
+                  <span data-i18n="settings.chunkMinutes">Chunk (min)</span>
+                  <input type="number" id="chunk-minutes-input" min="10" max="180" value="60" />
+                </label>
+                <label class="field-group">
+                  <span data-i18n="settings.chunkOverlap">Overlap (sec)</span>
+                  <input type="number" id="chunk-overlap-input" min="0" max="300" value="60" />
+                </label>
+                <label class="field-group">
+                  <span data-i18n="settings.chunkCooldown">Cooldown (sec)</span>
+                  <input type="number" id="chunk-delay-input" min="0" max="300" value="65" />
+                  <span class="field-hint hidden" id="cooldown-paid-hint" data-i18n="settings.cooldownPaidHint">Disabled on Paid Tier — chunks run back-to-back.</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div>
+              <h2 data-i18n="settings.promptsTitle">Advanced Prompts (2-Phase Pipeline)</h2>
+              <p class="card-hint" data-i18n="settings.promptsHint">Customize Phase 1 &amp; Phase 2 prompts while preserving {party_info}, {output_language}, and {campaign_glossary}.</p>
+            </div>
+
+            <div class="prompt-section">
+              <div class="prompt-section-header">
+                <div>
+                  <strong data-i18n="settings.chunkPromptTitle">1. Chunk Diarization Prompt</strong>
+                  <p class="card-hint" data-i18n="settings.chunkPromptHint">Phase 1 (Audio): Produces only the cleaned, diarized transcript per chunk without intermediate summaries.</p>
+                </div>
+                <button class="btn btn-secondary btn-sm" id="reset-chunk-prompt-btn" type="button" data-i18n="settings.resetDefault">Reset to Default</button>
+              </div>
+              <textarea id="chunk-prompt-textarea" rows="8"></textarea>
+            </div>
+
+            <div class="prompt-section">
+              <div class="prompt-section-header">
+                <div>
+                  <strong data-i18n="settings.summaryPromptTitle">2. Final Summary Prompt</strong>
+                  <p class="card-hint" data-i18n="settings.summaryPromptHint">Phase 2 (Text-Only): Generates the single unified ## 1. Structured Session Summary from the full merged transcript.</p>
+                </div>
+                <button class="btn btn-secondary btn-sm" id="reset-summary-prompt-btn" type="button" data-i18n="settings.resetDefault">Reset to Default</button>
+              </div>
+              <textarea id="summary-prompt-textarea" rows="8"></textarea>
+            </div>
+          </div>
         </div>
       </section>
     </main>
@@ -448,14 +641,15 @@
   <!-- Error Modal -->
   <div class="modal-backdrop hidden" id="error-modal">
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <h3 id="modal-title">Error</h3>
+      <h3 id="modal-title" data-i18n="common.error">Error</h3>
       <p id="modal-message"></p>
       <div class="modal-actions">
-        <button class="btn btn-primary" id="modal-close-btn" type="button">OK</button>
+        <button class="btn btn-primary" id="modal-close-btn" type="button" data-i18n="common.ok">OK</button>
       </div>
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

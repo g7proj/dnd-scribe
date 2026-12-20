@@ -46,7 +46,11 @@ from src.core.gemini_client import (
     is_suitable_transcription_model,
     parse_gemini_version,
 )
-from src.core.os_utils import open_path_in_default_app, reveal_in_file_manager
+from src.core.os_utils import (
+    open_external_url,
+    open_path_in_default_app,
+    reveal_in_file_manager,
+)
 from src.core.pipeline import (
     BatchSummary,
     ChunkCheckpointEntry,
@@ -145,6 +149,7 @@ __all__ = [
     "is_suitable_transcription_model",
     "is_supported_audio_file",
     "mask_api_key",
+    "open_external_url",
     "open_path_in_default_app",
     "parse_ffmpeg_duration",
     "parse_gemini_version",

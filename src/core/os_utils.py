@@ -7,7 +7,9 @@ import os
 import shutil
 import subprocess
 import sys
+import webbrowser
 from pathlib import Path
+from urllib.parse import urlparse
 
 from src.core.exceptions import DnDScribeError
 
@@ -90,6 +92,38 @@ def reveal_in_file_manager(path: Path) -> None:
             f"Failed to reveal '{target}': {exc}",
             user_message=f"Could not open folder for '{target.name}': {exc}",
         ) from exc
+
+
+def open_external_url(url: str) -> None:
+    """Open an ``http`` or ``https`` URL in the user's default web browser.
+
+    Args:
+        url: Target URL string using ``http`` or ``https``.
+
+    Raises:
+        DnDScribeError: If the URL scheme is unsupported, malformed, or opening fails.
+    """
+    cleaned = url.strip()
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise DnDScribeError(
+            f"Refusing to open invalid or unsupported URL: '{cleaned}'",
+            user_message="Only valid http:// or https:// links can be opened.",
+        )
+
+    try:
+        opened = webbrowser.open(cleaned, new=2)
+    except Exception as exc:
+        raise DnDScribeError(
+            f"Failed to open URL '{cleaned}': {exc}",
+            user_message=f"Could not open link in browser: {exc}",
+        ) from exc
+
+    if not opened:
+        raise DnDScribeError(
+            f"Browser handler declined URL '{cleaned}'",
+            user_message="Could not open link in the default browser.",
+        )
 
 
 def send_desktop_notification(title: str, message: str) -> bool:

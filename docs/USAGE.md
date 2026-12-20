@@ -21,7 +21,9 @@
 1. Sign in to [Google AI Studio](https://aistudio.google.com/) with your Google account.
 2. Navigate to **Get API key** and select **Create API key**.
 3. Open **DnD Scribe** and click **Settings** in the left navigation sidebar.
-4. Paste your key into the **Gemini API Key** field (masked by default) and press **Enter** or click **Load Models**, then click **Save Settings**.
+4. Paste your key into the **Gemini API Key** field (masked by default; auto-saved locally after a short pause) and press **Enter** or click **Load Models** to fetch available Gemini models.
+   - Until both an API key and a Gemini model are configured, a guided **3-step onboarding card** appears at the top of the **Transcribe** view and the sidebar **API Health Pill** shows *Setup required*.
+   - Click the Google AI Studio link in the onboarding card or Settings to open it safely in your default system browser.
 
 > [!IMPORTANT]
 > Your API key is stored locally inside your OS user configuration directory (managed by `platformdirs`) and is never logged or shared externally beyond official Google Gemini API requests. Keep your key private and avoid sharing screenshots with the **Show** toggle enabled.
@@ -33,7 +35,7 @@
 1. Once an API key is entered in **Settings**, click **Load Models** (or press **Enter** inside the API key field).
 2. DnD Scribe queries `client.models.list()` and filters the **Gemini Model (4+)** dropdown to transcription-capable **Gemini 4+** models, showing each model's live API `input_token_limit` and `output_token_limit`.
 3. By default, preview, experimental, and dated snapshot builds are hidden. Enable **Show preview & dated models** below the dropdown if you want to test preview or pinned snapshot releases.
-4. If you clicked **Save Settings** before selecting a model, DnD Scribe loads models and keeps you on Settings so you can choose your preferred model and click **Save Settings** to confirm.
+4. Choosing a model saves automatically — there is no manual **Save Settings** button. Use the **Saved / Saving...** indicator in the Settings header to confirm persistence.
 
 ---
 
@@ -55,23 +57,22 @@ Open **Party Roster** in the left navigation sidebar:
 
 ## 4. Single-File vs. Batch Folder Workflow
 
-In the **Transcribe** view, choose **Single File** or **Batch Folder** (supported formats: `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`), or drop an audio file or session folder directly onto the application window to auto-detect single-file vs. batch-folder mode through the same validated Pre-Flight flow (the visual drag-over hero dropzone glow is wired in Milestone 6).
+In the **Transcribe** view, drag and drop an audio file or session folder directly anywhere on the window (supported formats: `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) — the dropzone glows gold and auto-detects **Single File** vs. **Batch Folder** mode. You can also click **Browse Audio File** or **Browse Session Folder**, or use **Clear** to reset your selection. The header also provides quick **Campaign** and **Output Language** switchers.
 
-### Pre-Flight Queue & Live Gemini API Token Check
-As soon as you pick a file or folder, the **Pre-Flight Queue & Token Estimate** card displays:
-- Your active Gemini model's live API `input_token_limit` and `output_token_limit`
-- Counts of **Pending**, **Skipped**, **Est. Calls**, and **Total Audio** duration
-- Each recording's duration, estimated tokens per request, chunk count (when enabled), and status pill (`Ready`, `Skip (_notes.md)`, or `Split Recommended`)
-- An actionable warning banner with a one-click **Enable Free Tier Mode** button whenever an audio file exceeds `250K` tokens or your selected model's API input limit
-- On **Paid Tier** only, indicative USD cost estimates (`src/core/pricing.py`, pre-flight and post-run via `DesktopBridge`) marked as approximate estimates; cost estimates are strictly hidden on **Free Tier** and are never written into `*_notes.md`
-- Automatic detection of saved partial chunk checkpoints in multi-chunk sessions (`CheckpointStatus`) plus backend support to discard a checkpoint and start fresh (UI cost badges and *Start Fresh* controls are wired in Milestone 6)
+### Pre-Flight Summary, Cost Estimate & Checkpoints
+As soon as you pick or drop a file or folder, the **Pre-Flight Summary** card displays:
+- Headline summary pills for **audio duration**, **parts**, **pending**, and **skipped** counts
+- On **Paid Tier** only, an indicative USD cost estimate pill (`~$0.xx est.`) with an approximate-estimate disclaimer tooltip; cost estimates are strictly hidden on **Free Tier** and are never written into `*_notes.md`
+- An actionable warning banner (localized in **EN** / **IT**) with a one-click **Enable Chunking** button whenever an audio file exceeds `250K` tokens or your selected model's API input limit
+- **Checkpoint Resume Banners:** When partial progress is found for a multi-chunk recording, Pre-Flight displays `"Saved progress found: X/Y parts — resuming automatically"` along with a **Start Fresh** button to discard the saved checkpoint
+- A collapsed **Technical details (API context & token limits)** panel with your active model's live `input_token_limit` / `output_token_limit` and estimated API call count
 
 ### Batch Overwrite Option
 - In **Batch Folder** mode, files with an existing `<stem>_notes.md` are skipped automatically by default.
 - Enable **Overwrite existing `*_notes.md` files in batch folder** if you want to regenerate notes (for example, after switching models or Output Language).
 
 ### Real-Time Execution
-Click **Start Transcription** to run the non-blocking pipeline. Track progress across the 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), cooldown countdown banner (when chunking), and collapsible **Activity Log** (where per-chunk, Phase 2, and session-total token counts are logged and log lines can be selected with the mouse or copied with **Copy**). A compact token summary badge also appears in the **Generated Session Notes** header while keeping the saved `*_notes.md` file clean and portable. When a recording already has a generated `*_notes.md` file, selecting it loads the notes preview automatically and lets you click **Regenerate Summary** to re-run only Phase 2 (for instance after editing the summary prompt, glossary, Output Language, or Phase 2 model) without re-uploading audio. You can also switch between **Light** and **Dark** appearance themes from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
+Click **Start Transcription** to run the non-blocking pipeline. Track progress with the live **elapsed timer (`MM:SS`)**, pulsing 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), shimmer progress bar, cooldown countdown banner (when chunking), and **Technical Details / Activity Log** (collapsed by default; expand to inspect, select, or copy per-chunk and session token telemetry). A compact token badge (and indicative USD badge on **Paid Tier** only) appears in the **Generated Session Notes** header while keeping the saved `*_notes.md` file clean and portable. You can switch between **Light** (soft parchment) / **Dark** (obsidian gold) themes and **EN / IT** interface languages instantaneously from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
 
 ---
 
@@ -82,51 +83,56 @@ Click **Start Transcription** to run the non-blocking pipeline. Track progress a
   - **Auto (Match Audio Language)** writes headings and notes in the primary language spoken in the recording.
   - Or pick **English**, **Italian**, **Spanish**, **French**, **German**, or **Portuguese** to force the output language while keeping spoken dialogue natural.
 
-### API Plan (Free Tier vs. Paid Tier) & Long Audio Chunking
-Open **Settings** -> **Free Tier / Long Audio Chunking**:
-1. Choose your **API Plan**:
+### API Plan (Free Tier vs. Paid Tier), Quality Presets & Long Audio Chunking
+Open **Settings** (organized into **Basic** and **Advanced** sub-tabs — every change auto-saves automatically):
+1. In **Basic**, choose your **API Plan**:
    - **Free Tier:** Enables the configurable **Cooldown (sec)** (default `65s`) between chunks, before Phase 2 summary generation, and between batch files so rolling 1-minute TPM/RPM windows reset cleanly. Note the in-app **Privacy Notice**: under Google's Free Tier terms, uploaded audio and prompts may be used by Google to train models.
    - **Paid Tier:** Disables the inter-chunk cooldown (`0s`, chunks run back-to-back), pipelines upload + processing polling for the next chunk in the background while Gemini transcribes the current chunk (preserving full overlap continuity), and still keeps automatic backoff retries for unexpected `429` or `503` responses. According to Google's API terms, Paid Tier prompts and audio are not used to train models.
-2. Keep **Split long audio into chunks** enabled (default on all plans):
-   - **Why keep 60-minute chunking on Paid Tier?** Splitting multi-hour sessions into `60`-minute silence-aligned segments prevents context compression and hallucinations, improving speaker diarization accuracy even when rate limits are not a concern.
-   - **Chunk (min):** `60` — Recordings shorter than this run Phase 1 in a single pass.
-   - **Overlap (sec):** `60` — Leads each subsequent chunk with 60 seconds of prior audio for speaker continuity without duplicating dialogue (even across off-topic breaks).
-   - **Trim long silences (> 2.5s) before uploading (Optional):** Trims dead pauses (bathroom breaks, rule lookups) with a conservative RMS filter (`-42dB`, preserving `0.75s` margins) during mono MP3 conversion and logs the saved audio duration and estimated audio tokens.
-3. DnD Scribe aligns cuts to natural pauses (`silencedetect`), runs Phase 1 across all chunks with local checkpoints (so daily RPD limits or interruptions resume cleanly), and then executes Phase 2 to produce one unified `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`.
+2. Apply any **One-Click Quality Preset** in **Basic**:
+   - **Balanced (Recommended):** Low Phase 1 thinking, default summary, 60m chunking (preserves your active Free/Paid API plan).
+   - **Economy / Free Tier:** Switches to Free Tier with 65s cooldown, off/low thinking, and silence trimming.
+   - **Maximum Quality:** Default Phase 1 thinking and high Phase 2 reasoning (preserves your active Free/Paid API plan).
+3. In **Advanced**, fine-tune **Model & Reasoning Controls**, **Trim long silences (> 2.5s)**, and **Chunking** (`60`-minute silence-aligned chunks with `60s` overlap stay enabled by default on all plans to prevent context compression and hallucinations on long sessions).
+4. DnD Scribe aligns cuts to natural pauses (`silencedetect`), runs Phase 1 across all chunks with local checkpoints (so daily RPD limits or interruptions resume cleanly), and then executes Phase 2 to produce one unified `## 1. Structured Session Summary` followed by one continuous `## 2. Cleaned Diarized Transcript`.
 
 ### Thinking Optimization & Split Phase 2 Model (Cost & Quality)
-In **Settings**, you can independently tune models and reasoning for each phase:
+In **Settings** -> **Advanced**, you can independently tune models and reasoning for each phase:
 - **Phase 2 Summary Model (Optional):** Keep `"Same as Phase 1 model"` or pick a higher-reasoning model specifically for the low-cost text-only Phase 2 summary call while keeping audio transcription on a fast/economical model.
 - **Phase 1 Thinking (Audio):** Defaults to **Low (Recommended)**, keeping reasoning token costs low while improving speaker diarization and name consistency over zero thinking. You can also select **Off / Minimal (Lowest cost)** (`thinking_budget=0` with automatic fallback if a model requires `MINIMAL`/`LOW`) or **Model Default**.
 - **Phase 2 Thinking (Summary):** Defaults to **Model Default** (or choose **High Reasoning**, **Low**, or **Off / Minimal**) for the single global summary call.
 
-### Quality Presets, UI Language & Completion Alerts (Config / Backend)
-DnD Scribe's configuration and desktop bridge now support:
-- **UI Language (`ui_language`):** `"en"` or `"it"`, auto-detected from the OS locale on first launch when no `config.json` exists yet.
-- **Quality Presets (`balanced`, `free_tier`, `max_quality`):** Predefined combinations of thinking modes, chunking defaults, and silence trimming (`balanced` and `max_quality` preserve your active Free/Paid API plan).
-- **Completion Alerts (`notify_on_complete`, `sound_on_complete`):** Cross-platform OS desktop notifications (Windows toast, macOS Notification Center, Linux `notify-send`) fired on non-cancelled run completion, plus persisted chime preference (UI toggles and controls are introduced in Milestone 6).
+### Interface Language & Completion Alerts
+In **Settings** -> **Basic** (or the sidebar **`EN | IT`** toggle):
+- **Interface Language:** Instant runtime switching between **English** and **Italiano** (`en` / `it`), auto-detected from your OS locale on first launch.
+- **Desktop notification when finished:** Sends a native OS notification (Windows toast, macOS Notification Center, Linux `notify-send`) on non-cancelled run completion.
+- **Gentle chime sound when finished:** Plays a soft offline synthesized two-note chime via the Web Audio API when a run completes with processed output.
 
 ### Customizing the 2-Phase Prompts
-1. In **Settings**, expand **Advanced Prompts (2-Phase Pipeline)**.
-2. Customize either prompt independently while keeping `{party_info}` and `{output_language}` placeholders:
+1. In **Settings** -> **Advanced**, edit **Advanced Prompts (2-Phase Pipeline)**.
+2. Customize either prompt independently while keeping `{party_info}`, `{output_language}`, and `{campaign_glossary}` placeholders (changes auto-save after a short pause):
    - **1. Chunk Diarization Prompt:** Used in Phase 1 on each audio segment (instructed to output *only* the cleaned, diarized transcript without intermediate summaries).
    - **2. Final Summary Prompt:** Used in Phase 2 in a single text-only call over the full merged transcript to generate `## 1. Structured Session Summary`.
-3. Click **Reset to Default** on either prompt at any time, then **Save Settings**.
+3. Click **Reset to Default** on either prompt at any time to restore and save immediately.
 
 ---
 
 ## 6. Previewing, Editing & Exporting Session Notes
 
-Once transcription finishes, the **Generated Session Notes** card displays your Markdown notes directly in the app (with tab switching for batch runs) plus quick actions:
-- **Regenerate Summary** — Re-runs only the text-only Phase 2 summary call without re-uploading audio.
-- **Copy Markdown** — Copies the entire file to your clipboard so you can paste it wherever you manage campaign notes.
-- **Open File** — Opens `<stem>_notes.md` in your default Markdown editor.
-- **Open Folder** — Reveals `<stem>_notes.md` in Windows Explorer or macOS Finder.
+Once transcription finishes (or when you select a recording with an existing `*_notes.md`), the **Generated Session Notes** reader displays your formatted Markdown with:
+- **`Summary | Transcript | Full`** section tabs (defaults to **Summary** when present)
+- **Deterministic 7-color speaker tags** (gold for the DM, distinct harmonious colors per player) plus ordered lists, blockquotes, and pipe tables
+- **In-Notes Search** with live highlighting and Prev/Next jump arrows
+- **Quick Fix (Find & Replace)** with live match counting, **Case sensitive** / **Whole word** toggles (Unicode-safe for accented names), and atomic **Replace & Save**
+- **Suggested Glossary Terms** extracted offline (zero API cost) from the summary — click any `+ Term` chip or **Add All** to append to your active campaign glossary
+- Action buttons:
+  - **Copy Recap** — Copies only the summary section (ideal for Discord/WhatsApp).
+  - **Copy Markdown** — Copies the entire `*_notes.md` file to your clipboard.
+  - **Regenerate Summary** — Re-runs only the text-only Phase 2 summary call without re-uploading audio.
+  - **Open File** — Opens `<stem>_notes.md` in your default Markdown editor.
+  - **Open Folder** — Reveals `<stem>_notes.md` in Windows Explorer or macOS Finder.
+  - **Fullscreen** — Expands the reader across the window (press **`Esc`** to exit).
 
-The generated `<stem>_notes.md` file is standard, portable Markdown containing only your structured summary and cleaned diarized transcript (free of token telemetry or app metadata), so it works smoothly with any note-taking app, wiki, chat tool, or knowledge base.
-
-> [!NOTE]
-> Backend notes utilities (summary/transcript section splitting, literal atomic Find & Replace for mis-transcribed names, and offline NPC/location glossary suggestions) are now available in `DesktopBridge`; their dedicated UI tabs, Quick Fix bar, and suggestion chips are wired in Milestone 6.
+The generated `<stem>_notes.md` file is standard, portable Markdown containing only your structured summary and cleaned diarized transcript (free of token telemetry, cost estimates, or app metadata), so it works smoothly with any note-taking app, wiki, chat tool, or knowledge base.
 
 ---
 

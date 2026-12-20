@@ -50,15 +50,20 @@ dnd-scribe/
 │       ├── app.py                 # pywebview window creation & lifecycle wiring
 │       ├── bridge.py              # Thread-safe Python <-> JS DesktopBridge
 │       └── web/
-│           ├── index.html         # Single-page minimalist UI markup
-│           ├── styles.css         # Offline Light & Dark theme styling
-│           └── app.js             # Frontend state, pre-flight UI & Markdown preview
+│           ├── index.html         # Single-page Grimoire Moderno UI markup (data-i18n)
+│           ├── styles.css         # Offline Dark Obsidian & Light Parchment themes
+│           ├── i18n.js            # Offline runtime localization loader (EN / IT)
+│           ├── app.js             # State management, auto-save, Notes Reader & Drag & Drop
+│           └── locales/
+│               ├── en.json        # Default English UI translation bundle
+│               └── it.json        # Italian UI translation bundle
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py                # Shared fixtures & mocks
 │   ├── test_audio_converter.py
 │   ├── test_config_manager.py
 │   ├── test_gemini_client.py
+│   ├── test_i18n.py               # en.json / it.json key & placeholder parity checks
 │   ├── test_notes_tools.py
 │   ├── test_os_utils.py
 │   ├── test_pipeline.py
@@ -173,7 +178,8 @@ All `src/core/` modules and `src/ui/bridge.py` are covered by `pytest` unit test
 
 ## 7. Packaging & Cross-Platform Distribution
 
-- **Runtime Entrypoint:** `src/main.py` configures logging and calls `run_desktop_app()` in `src/ui/app.py`, which binds `DesktopBridge` to a `pywebview` window (`http_server=True`) serving `src/ui/web/index.html` and attaches native document-level drag-and-drop listeners via `attach_drag_and_drop()` (`webview.dom.DOMEventHandler`, guarded safely when `window.dom` is unavailable).
-- **Thread-Safe Unified Input Selection:** `DesktopBridge.select_input_path()` guards `_input_mode`, `_selected_input_path`, and `_last_preflight` with a `threading.RLock()` for concurrent DOM event callbacks, rejects input changes while a run is active (`error_code="run_in_progress"`), validates path existence and audio extensions (`path_not_found`, `unsupported_format`), auto-detects `"file"` vs. `"folder"` mode, refreshes pre-flight, and optionally emits `"input_selected"` or `"input_error"` JS events. `browse_input()` delegates selected dialog paths directly to `select_input_path()`.
-- **PyInstaller Packaging:** Package `src/ui/web/` assets (`--add-data`, which also bundles `src/ui/web/locales/` when present) and `--collect-all imageio_ffmpeg` on the target OS to produce standalone Windows (`.exe`) and macOS (`.app`) binaries.
-- **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening and fail-safe desktop notifications (`send_desktop_notification()`, passing text via environment variables or `argv` with zero third-party dependencies), `src/core/notes_tools.py` provides Markdown section splitting (`split_notes_sections()`), literal atomic Find & Replace (`replace_in_notes_file()`), and offline entity extraction (`extract_glossary_suggestions()` / `merge_glossary_terms()`), `QUALITY_PRESETS` defines `"balanced"`, `"free_tier"`, and `"max_quality"` profiles in `src/core/config_manager.py`, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.
+- **Runtime Entrypoint:** `src/main.py` configures logging and calls `run_desktop_app()` in `src/ui/app.py`, which binds `DesktopBridge` to a `pywebview` window (`http_server=True`, dark background `#0D0F14`) serving `src/ui/web/index.html` and attaches native document-level drag-and-drop listeners via `attach_drag_and_drop()` (`webview.dom.DOMEventHandler`, guarded safely when `window.dom` is unavailable). The frontend registers capture-phase `window` drag listeners so the dropzone visual glow works cleanly despite `stop_propagation=True`.
+- **Offline Bilingual i18n & "Grimoire Moderno" UI:** `src/ui/web/i18n.js` loads `locales/en.json` (always kept as fallback) and `locales/it.json` relative to `index.html`, exposing `window.dndI18n` for instant runtime translation without reloads. `styles.css` defines offline Dark Obsidian and Light Parchment palettes, system serif/sans/mono font stacks, 7-color deterministic speaker tags, fullscreen Notes Reader styling, and responsive layouts. `app.js` implements guided onboarding, `Basic | Advanced` auto-save Settings (serialized saves always passing `skip_model_refresh: true` and skipping redundant preflight audio probes when only API key or prompts change), extended XSS-safe Markdown rendering (`ul`, `ol`, `blockquote`, pipe `table`), Unicode-aware Quick Fix Find & Replace, offline glossary chips, elapsed timer, and Web Audio completion chime.
+- **Thread-Safe Unified Input Selection & Safe External Links:** `DesktopBridge.select_input_path()` guards `_input_mode`, `_selected_input_path`, and `_last_preflight` with a `threading.RLock()` for concurrent DOM event callbacks, rejects input changes while a run is active (`error_code="run_in_progress"`), validates path existence and audio extensions (`path_not_found`, `unsupported_format`), auto-detects `"file"` vs. `"folder"` mode, refreshes pre-flight, and optionally emits `"input_selected"` or `"input_error"` JS events. `browse_input()` delegates selected dialog paths to `select_input_path()`, `clear_input()` safely resets selection when idle, and `open_external_url()` delegates strictly validated `http`/`https` links to `src/core/os_utils.py`.
+- **PyInstaller Packaging:** Package `src/ui/web/` assets (`--add-data`, which bundles `index.html`, `styles.css`, `i18n.js`, `app.js`, and `locales/*.json`) and `--collect-all imageio_ffmpeg` on the target OS to produce standalone Windows (`.exe`) and macOS (`.app`) binaries. `pyproject.toml` likewise includes `"src.ui" = ["web/*", "web/locales/*"]`.
+- **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening, validated `open_external_url()`, and fail-safe desktop notifications (`send_desktop_notification()`, passing text via environment variables or `argv` with zero third-party dependencies), `src/core/notes_tools.py` provides Markdown section splitting (`split_notes_sections()`), literal atomic Find & Replace (`replace_in_notes_file()`), and offline entity extraction (`extract_glossary_suggestions()` / `merge_glossary_terms()`), `QUALITY_PRESETS` defines `"balanced"`, `"free_tier"`, and `"max_quality"` profiles in `src/core/config_manager.py`, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.

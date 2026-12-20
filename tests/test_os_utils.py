@@ -6,7 +6,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.core.os_utils import send_desktop_notification
+from src.core.exceptions import DnDScribeError
+from src.core.os_utils import open_external_url, send_desktop_notification
 
 
 def test_send_desktop_notification_empty_returns_false(
@@ -85,3 +86,33 @@ def test_send_desktop_notification_swallows_os_errors(
     )
 
     assert send_desktop_notification("Title", "Body") is False
+
+
+def test_open_external_url_valid_and_invalid_schemes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """open_external_url should allow http/https URLs and reject unsafe schemes."""
+    calls: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        "src.core.os_utils.webbrowser.open",
+        lambda url, new=0: calls.append((url, new)) or True,
+    )
+
+    open_external_url(" https://aistudio.google.com/apikey ")
+    assert calls == [("https://aistudio.google.com/apikey", 2)]
+
+    with pytest.raises(DnDScribeError):
+        open_external_url("javascript:alert(1)")
+
+    with pytest.raises(DnDScribeError):
+        open_external_url("file:///etc/passwd")
+
+    with pytest.raises(DnDScribeError):
+        open_external_url("https://")
+
+    monkeypatch.setattr(
+        "src.core.os_utils.webbrowser.open",
+        lambda _url, new=0: False,
+    )
+    with pytest.raises(DnDScribeError):
+        open_external_url("https://example.com")

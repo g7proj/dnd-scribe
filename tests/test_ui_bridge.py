@@ -683,3 +683,85 @@ def test_attach_drag_and_drop_registers_dom_handlers_and_routes_drops(
         no_dom_cb()
     finally:
         bridge.shutdown()
+
+
+def test_bridge_open_external_url_clear_input_and_autosave_guardrails(
+    tmp_path: Path,
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bridge should guard external URLs, clear input safely, and skip redundant work."""
+    audio_file = tmp_path / "session.mp3"
+    audio_file.write_bytes(b"MP3")
+
+    converter = MagicMock(spec=AudioConverter)
+    converter.get_audio_duration = AsyncMock(return_value=600.0)
+    mock_client = MagicMock(spec=GeminiClient)
+    mock_client.list_generate_content_models = AsyncMock(return_value=[])
+    mock_client.get_model_info = AsyncMock(return_value=None)
+
+    bridge = DesktopBridge(
+        config_manager=ConfigManager(config_dir=tmp_config_dir),
+        audio_converter=converter,
+        gemini_client_factory=lambda _: mock_client,
+    )
+    try:
+        bridge.get_initial_state()
+
+        # open_external_url delegation (valid and unsafe scheme)
+        opened_urls: list[str] = []
+        monkeypatch.setattr("src.ui.bridge.open_external_url", opened_urls.append)
+        assert bridge.open_external_url("https://aistudio.google.com/apikey") == {"ok": True}
+        assert opened_urls == ["https://aistudio.google.com/apikey"]
+
+        monkeypatch.undo()
+        bad_url = bridge.open_external_url("javascript:alert(1)")
+        assert bad_url["ok"] is False
+        assert "http" in bad_url["error"].lower()
+
+        # Select file, verify clear_input guard while running and clearing when idle
+        assert bridge.select_input_path(str(audio_file))["ok"] is True
+        assert converter.get_audio_duration.await_count == 1
+
+        # skip_model_refresh=True must NOT call list_generate_content_models
+        # and editing only api_key / chunk_prompt must NOT re-probe audio duration
+        res = bridge.save_settings(
+            {
+                "api_key": "typing-key-prefix",
+                "selected_model": "",
+                "chunk_prompt": "Updated prompt {party_info}",
+                "skip_model_refresh": True,
+            }
+        )
+        assert res["ok"] is True
+        assert res["models_result"] is None
+        mock_client.list_generate_content_models.assert_not_awaited()
+        assert converter.get_audio_duration.await_count == 1
+
+        # Changing a preflight-affecting field DOES refresh preflight
+        res_model = bridge.save_settings(
+            {
+                "api_key": "typing-key-prefix",
+                "selected_model": "gemini-4-hydrogen",
+                "chunk_prompt": "Updated prompt {party_info}",
+                "skip_model_refresh": True,
+            }
+        )
+        assert res_model["ok"] is True
+        assert converter.get_audio_duration.await_count == 2
+
+        bridge._is_running = True
+        blocked = bridge.clear_input()
+        assert blocked["ok"] is False
+        assert blocked["error_code"] == "run_in_progress"
+        bridge._is_running = False
+
+        cleared = bridge.clear_input()
+        assert cleared == {
+            "ok": True,
+            "input_mode": "file",
+            "selected_input_path": "",
+            "preflight": None,
+        }
+    finally:
+        bridge.shutdown()
