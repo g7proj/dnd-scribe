@@ -95,7 +95,7 @@ Open **Settings** -> **Free Tier / Long Audio Chunking**:
 ### Thinking Optimization & Split Phase 2 Model (Cost & Quality)
 In **Settings**, you can independently tune models and reasoning for each phase:
 - **Phase 2 Summary Model (Optional):** Keep `"Same as Phase 1 model"` or pick a higher-reasoning model specifically for the low-cost text-only Phase 2 summary call while keeping audio transcription on a fast/economical model.
-- **Phase 1 Thinking (Audio):** Defaults to **Off / Minimal (Save cost)** (`thinking_budget=0` with automatic fallback if a model requires `MINIMAL`/`LOW`), eliminating unnecessary reasoning tokens during pure audio transcription.
+- **Phase 1 Thinking (Audio):** Defaults to **Low (Recommended)**, keeping reasoning token costs low while improving speaker diarization and name consistency over zero thinking. You can also select **Off / Minimal (Lowest cost)** (`thinking_budget=0` with automatic fallback if a model requires `MINIMAL`/`LOW`) or **Model Default**.
 - **Phase 2 Thinking (Summary):** Defaults to **Model Default** (or choose **High Reasoning**, **Low**, or **Off / Minimal**) for the single global summary call.
 
 ### Customizing the 2-Phase Prompts

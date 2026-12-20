@@ -209,7 +209,7 @@ class AppConfig(BaseModel):
     chunk_duration_minutes: int = Field(default=60, ge=10, le=180)
     chunk_overlap_seconds: int = Field(default=60, ge=0, le=300)
     request_delay_seconds: int = Field(default=65, ge=0, le=300)
-    phase1_thinking_mode: str = "off"
+    phase1_thinking_mode: str = "low"
     phase2_thinking_mode: str = "default"
     trim_silence: bool = False
 
@@ -254,7 +254,7 @@ class AppConfig(BaseModel):
     @classmethod
     def _normalize_phase1_thinking(cls, value: str) -> str:
         cleaned = value.strip().lower()
-        return cleaned if cleaned in PHASE1_THINKING_MODES else "off"
+        return cleaned if cleaned in PHASE1_THINKING_MODES else "low"
 
     @field_validator("phase2_thinking_mode")
     @classmethod

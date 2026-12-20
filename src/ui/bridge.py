@@ -352,8 +352,8 @@ class DesktopBridge:
         summary_prompt = (
             raw_summary_prompt if raw_summary_prompt.strip() else DEFAULT_SUMMARY_PROMPT
         )
-        raw_p1_thinking = str(payload.get("phase1_thinking_mode", "off")).strip().lower()
-        phase1_thinking = raw_p1_thinking if raw_p1_thinking in PHASE1_THINKING_MODES else "off"
+        raw_p1_thinking = str(payload.get("phase1_thinking_mode", "low")).strip().lower()
+        phase1_thinking = raw_p1_thinking if raw_p1_thinking in PHASE1_THINKING_MODES else "low"
         raw_p2_thinking = str(payload.get("phase2_thinking_mode", "default")).strip().lower()
         phase2_thinking = (
             raw_p2_thinking if raw_p2_thinking in PHASE2_THINKING_MODES else "default"

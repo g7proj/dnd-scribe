@@ -83,7 +83,7 @@ def test_load_defaults_and_env_fallback(
     assert config.request_delay_seconds == 65
     assert config.chunk_prompt == DEFAULT_CHUNK_PROMPT
     assert config.summary_prompt == DEFAULT_SUMMARY_PROMPT
-    assert config.phase1_thinking_mode == "off"
+    assert config.phase1_thinking_mode == "low"
     assert config.phase2_thinking_mode == "default"
     assert config.trim_silence is False
     assert config.presets == []
@@ -111,7 +111,7 @@ def test_save_and_load_roundtrip(
         chunk_duration_minutes=45,
         chunk_overlap_seconds=60,
         request_delay_seconds=70,
-        phase1_thinking_mode="low",
+        phase1_thinking_mode="off",
         phase2_thinking_mode="high",
         trim_silence=True,
         active_preset="Curse of Strahd",
@@ -130,11 +130,11 @@ def test_save_and_load_roundtrip(
     assert loaded.output_language == "Italian"
     assert loaded.theme == "light"
     assert loaded.overwrite_existing is True
-    assert loaded.phase1_thinking_mode == "low"
+    assert loaded.phase1_thinking_mode == "off"
     assert loaded.phase2_thinking_mode == "high"
     assert loaded.trim_silence is True
     assert AppConfig(theme="invalid-value").theme == "dark"
-    assert AppConfig(phase1_thinking_mode="bogus").phase1_thinking_mode == "off"
+    assert AppConfig(phase1_thinking_mode="bogus").phase1_thinking_mode == "low"
     assert AppConfig(phase2_thinking_mode="bogus").phase2_thinking_mode == "default"
     assert loaded.chunking_config.enabled is True
     assert loaded.chunking_config.is_free_tier is False

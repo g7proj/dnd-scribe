@@ -744,7 +744,7 @@
     els.chunkingFields.classList.toggle("hidden", !els.chunkingEnabledToggle.checked);
     els.overwriteExistingToggle.checked = Boolean(cfg.overwrite_existing);
     els.trimSilenceToggle.checked = Boolean(cfg.trim_silence);
-    els.phase1ThinkingSelect.value = cfg.phase1_thinking_mode || "off";
+    els.phase1ThinkingSelect.value = cfg.phase1_thinking_mode || "low";
     els.phase2ThinkingSelect.value = cfg.phase2_thinking_mode || "default";
     els.chunkPromptTextarea.value = cfg.chunk_prompt || "";
     els.summaryPromptTextarea.value = cfg.summary_prompt || "";
