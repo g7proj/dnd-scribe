@@ -28,6 +28,16 @@ logger = logging.getLogger(__name__)
 
 MIN_GEMINI_MAJOR_VERSION: int = 4
 MIN_TRANSCRIPTION_INPUT_TOKENS: int = 100_000
+_POLICY_BLOCK_REASONS: frozenset[str] = frozenset(
+    {
+        "RECITATION",
+        "SAFETY",
+        "PROHIBITED_CONTENT",
+        "BLOCKLIST",
+        "SPII",
+        "MODEL_ARMOR",
+    }
+)
 
 _GEMINI_VERSION_PATTERN = re.compile(r"^gemini-(\d+)(?:\.(\d+))?(?:-|$)", re.IGNORECASE)
 _PREVIEW_OR_DATED_PATTERNS = (
@@ -279,6 +289,97 @@ def _is_thinking_config_error(exc: Exception) -> bool:
     if not is_bad_request:
         return False
     return any(term in msg for term in ("thinking", "budget", "thinking_level"))
+
+
+def _normalize_reason(value: Any) -> str:
+    if value is None:
+        return ""
+    name = getattr(value, "name", None)
+    raw = str(name if name is not None else value).strip()
+    if "." in raw:
+        raw = raw.rsplit(".", 1)[-1]
+    return raw.upper()
+
+
+def _extract_response_diagnostics(response: Any) -> dict[str, Any]:
+    candidates = getattr(response, "candidates", None) or []
+    finish_reason = ""
+    total_parts = 0
+    thought_parts = 0
+
+    if candidates:
+        first = candidates[0]
+        finish_reason = _normalize_reason(getattr(first, "finish_reason", None))
+        content = getattr(first, "content", None)
+        parts = getattr(content, "parts", None) or []
+        total_parts = len(parts)
+        for part in parts:
+            if getattr(part, "thought", False) is True:
+                thought_parts += 1
+
+    feedback = getattr(response, "prompt_feedback", None)
+    block_reason = _normalize_reason(getattr(feedback, "block_reason", None))
+    block_message = str(getattr(feedback, "block_reason_message", "") or "").strip()
+
+    return {
+        "finish_reason": finish_reason,
+        "block_reason": block_reason,
+        "block_reason_message": block_message,
+        "total_parts": total_parts,
+        "thought_parts": thought_parts,
+        "usage": _extract_usage_metadata(response),
+    }
+
+
+def _format_empty_response_messages(
+    target_model: str,
+    base_empty_message: str,
+    diag: dict[str, Any],
+    thinking_label: str,
+) -> tuple[str, str]:
+    finish_reason: str = diag["finish_reason"]
+    block_reason: str = diag["block_reason"]
+    block_message: str = diag["block_reason_message"]
+    total_parts: int = diag["total_parts"]
+    thought_parts: int = diag["thought_parts"]
+    usage: TokenUsage = diag["usage"]
+
+    reason_label = finish_reason or block_reason or "UNKNOWN"
+    detail_bits = [
+        f"model={target_model}",
+        f"finish_reason={reason_label}",
+        f"thinking={thinking_label}",
+    ]
+    if block_reason and finish_reason:
+        detail_bits.append(f"block_reason={block_reason}")
+    if total_parts > 0 and thought_parts == total_parts:
+        detail_bits.append("thought_parts_only=true")
+    if usage.total_tokens > 0:
+        detail_bits.append(f"tokens: {usage.format_summary()}")
+
+    details = ", ".join(detail_bits)
+    tech_msg = f"Model '{target_model}' returned an empty response ({details})."
+
+    if finish_reason == "RECITATION":
+        user_msg = (
+            "Gemini blocked this response with finish_reason=RECITATION "
+            "(copyright/recitation filter). This commonly happens with published "
+            "podcasts (such as The Adventure Zone) rather than private tabletop recordings."
+        )
+    elif block_reason or finish_reason in _POLICY_BLOCK_REASONS:
+        extra = f": {block_message}" if block_message else "."
+        user_msg = (
+            f"Gemini blocked this response ({details}){extra}"
+        )
+    else:
+        thought_note = (
+            " Only internal thought parts were returned."
+            if total_parts > 0 and thought_parts == total_parts
+            else ""
+        )
+        user_msg = f"{base_empty_message} ({details}).{thought_note}"
+
+    return tech_msg, user_msg
 
 
 class GeminiClient:
@@ -614,7 +715,6 @@ class GeminiClient:
             )
 
         candidates = _build_thinking_candidates(thinking_mode)
-        response: Any = None
         for idx, (label, thinking_cfg) in enumerate(candidates):
             has_next = idx < len(candidates) - 1
             try:
@@ -633,7 +733,6 @@ class GeminiClient:
                         contents=contents,
                         config=gen_cfg,
                     )
-                break
             except Exception as exc:
                 if has_next and _is_thinking_config_error(exc):
                     next_label = candidates[idx + 1][0]
@@ -647,13 +746,38 @@ class GeminiClient:
                     continue
                 raise self._map_error(exc, f"{context} with '{target_model}'") from exc
 
-        text = str(getattr(response, "text", "") or "").strip()
-        if not text:
-            raise GeminiServiceError(
-                f"Model '{target_model}' returned an empty response.",
-                user_message=empty_message,
+            text = str(getattr(response, "text", "") or "").strip()
+            if text:
+                return GenerationResult(text=text, usage=_extract_usage_metadata(response))
+
+            diag = _extract_response_diagnostics(response)
+            is_policy_block = (
+                bool(diag["block_reason"]) or diag["finish_reason"] in _POLICY_BLOCK_REASONS
             )
-        return GenerationResult(text=text, usage=_extract_usage_metadata(response))
+            if has_next and not is_policy_block:
+                next_label = candidates[idx + 1][0]
+                logger.warning(
+                    "Model '%s' returned empty text with thinking (%s, finish_reason=%s); "
+                    "falling back to %s",
+                    target_model,
+                    label,
+                    diag["finish_reason"] or "UNKNOWN",
+                    next_label,
+                )
+                continue
+
+            tech_msg, user_msg = _format_empty_response_messages(
+                target_model,
+                empty_message,
+                diag,
+                label,
+            )
+            raise GeminiServiceError(tech_msg, user_message=user_msg)
+
+        raise GeminiServiceError(
+            f"Model '{target_model}' returned an empty response.",
+            user_message=empty_message,
+        )
 
     async def generate_session_notes(
         self,

@@ -383,3 +383,108 @@ async def test_thinking_budget_and_400_fallback_cascade(mock_genai_client: Magic
     assert seen_budgets[0] == 0
     assert any(lvl and "MINIMAL" in lvl for lvl in seen_levels)
     assert any(lvl and "LOW" in lvl for lvl in seen_levels)
+
+
+async def test_empty_response_diagnostics_and_thinking_fallback(
+    mock_genai_client: MagicMock,
+) -> None:
+    """Empty responses should fall back across thinking modes or surface exact reasons."""
+    client = GeminiClient("test-key-123", client_factory=lambda _: mock_genai_client)
+    uploaded = UploadedFileInfo(name="files/audio1", state="ACTIVE")
+
+    # 1. HTTP 200 empty response with finish_reason=STOP on budget=0 -> falls back to MINIMAL
+    seen_calls: list[str] = []
+
+    def empty_then_ok(*, model: str, contents: object, **kwargs: object) -> SimpleNamespace:
+        del model, contents
+        cfg = kwargs.get("config")
+        tc = getattr(cfg, "thinking_config", None)
+        if getattr(tc, "thinking_budget", None) == 0:
+            seen_calls.append("budget=0")
+            return SimpleNamespace(
+                text="",
+                candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name="STOP"))],
+            )
+        seen_calls.append("fallback")
+        return SimpleNamespace(text="**[Denis / Resner]:** Recovered after empty budget=0.")
+
+    mock_genai_client.models.generate_content.side_effect = empty_then_ok
+    result = await client.generate_session_notes(
+        "gemini-4-helium",
+        uploaded,
+        "Transcribe",
+        thinking_mode="off",
+    )
+    assert seen_calls == ["budget=0", "fallback"]
+    assert "Recovered after empty budget=0." in result.text
+
+    # 2. finish_reason=RECITATION -> fails immediately with NO fallback retries
+    call_count = 0
+
+    def recitation_block(*, model: str, contents: object, **kwargs: object) -> SimpleNamespace:
+        nonlocal call_count
+        del model, contents, kwargs
+        call_count += 1
+        return SimpleNamespace(
+            text=None,
+            candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name="RECITATION"))],
+        )
+
+    mock_genai_client.models.generate_content.side_effect = recitation_block
+    with pytest.raises(GeminiServiceError) as rec_exc:
+        await client.generate_session_notes(
+            "gemini-4-helium",
+            uploaded,
+            "Transcribe",
+            thinking_mode="off",
+        )
+    assert call_count == 1
+    assert "RECITATION" in rec_exc.value.user_message
+    assert "copyright/recitation" in rec_exc.value.user_message
+
+    # 3. prompt_feedback.block_reason=SAFETY -> surfaces SAFETY immediately
+    mock_genai_client.models.generate_content.side_effect = None
+    mock_genai_client.models.generate_content.return_value = SimpleNamespace(
+        text=None,
+        candidates=[],
+        prompt_feedback=SimpleNamespace(
+            block_reason=SimpleNamespace(name="SAFETY"),
+            block_reason_message="Audio triggered safety policy",
+        ),
+    )
+    with pytest.raises(GeminiServiceError) as safety_exc:
+        await client.generate_session_notes(
+            "gemini-4-helium",
+            uploaded,
+            "Transcribe",
+            thinking_mode="off",
+        )
+    assert "SAFETY" in safety_exc.value.user_message
+    assert "Audio triggered safety policy" in safety_exc.value.user_message
+
+    # 4. All candidates return empty text with MAX_TOKENS + usage_metadata
+    mock_genai_client.models.generate_content.return_value = SimpleNamespace(
+        text="",
+        candidates=[
+            SimpleNamespace(
+                finish_reason=SimpleNamespace(name="MAX_TOKENS"),
+                content=SimpleNamespace(parts=[SimpleNamespace(thought=True, text="thinking...")]),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=1000,
+            candidates_token_count=0,
+            thoughts_token_count=500,
+            total_token_count=1500,
+        ),
+    )
+    with pytest.raises(GeminiServiceError) as max_exc:
+        await client.generate_session_notes(
+            "gemini-4-helium",
+            uploaded,
+            "Transcribe",
+            thinking_mode="off",
+        )
+    assert "finish_reason=MAX_TOKENS" in max_exc.value.user_message
+    assert "1,500" in max_exc.value.user_message
+    assert "thought parts" in max_exc.value.user_message
