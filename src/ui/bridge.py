@@ -17,6 +17,7 @@ from src.core.audio_converter import SUPPORTED_AUDIO_EXTENSIONS, AudioConverter
 from src.core.config_manager import (
     PHASE1_THINKING_MODES,
     PHASE2_THINKING_MODES,
+    QUALITY_PRESETS,
     SUPPORTED_OUTPUT_LANGUAGES,
     AppConfig,
     CampaignPreset,
@@ -27,7 +28,11 @@ from src.core.config_manager import (
 )
 from src.core.exceptions import AuthenticationError, DnDScribeError, RateLimitError
 from src.core.gemini_client import GeminiClient, ModelInfo, filter_transcription_models
-from src.core.os_utils import open_path_in_default_app, reveal_in_file_manager
+from src.core.os_utils import (
+    open_path_in_default_app,
+    reveal_in_file_manager,
+    send_desktop_notification,
+)
 from src.core.pipeline import (
     BatchSummary,
     PipelineStage,
@@ -208,7 +213,10 @@ class DesktopBridge:
             ),
             "show_preview_models": self._config.show_preview_models,
             "output_language": self._config.output_language,
+            "ui_language": self._config.ui_language,
             "theme": self._config.theme,
+            "notify_on_complete": self._config.notify_on_complete,
+            "sound_on_complete": self._config.sound_on_complete,
             "supported_languages": [
                 {"id": code, "label": label} for code, label in SUPPORTED_OUTPUT_LANGUAGES
             ],
@@ -344,6 +352,17 @@ class DesktopBridge:
         cleaned_summary_model = str(payload.get("summary_model", "")).strip()
         show_preview = bool(payload.get("show_preview_models", False))
         output_language = str(payload.get("output_language", "auto")).strip() or "auto"
+        ui_language = (
+            "it"
+            if str(payload.get("ui_language", self._config.ui_language)).strip().lower() == "it"
+            else "en"
+        )
+        notify_on_complete = bool(
+            payload.get("notify_on_complete", self._config.notify_on_complete)
+        )
+        sound_on_complete = bool(
+            payload.get("sound_on_complete", self._config.sound_on_complete)
+        )
         raw_chunk_prompt = str(payload.get("chunk_prompt", "") or "")
         raw_summary_prompt = str(payload.get("summary_prompt", "") or "")
         chunk_prompt = (
@@ -369,6 +388,9 @@ class DesktopBridge:
                 "summary_model": cleaned_summary_model,
                 "show_preview_models": show_preview,
                 "output_language": output_language,
+                "ui_language": ui_language,
+                "notify_on_complete": notify_on_complete,
+                "sound_on_complete": sound_on_complete,
                 "phase1_thinking_mode": phase1_thinking,
                 "phase2_thinking_mode": phase2_thinking,
                 "trim_silence": trim_silence,
@@ -428,6 +450,61 @@ class DesktopBridge:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
         return {"ok": True, "theme": normalized}
+
+    def set_ui_language(self, language: str) -> dict[str, Any]:
+        """Persist the selected UI localization code ('en' or 'it')."""
+        normalized = "it" if language.strip().lower() == "it" else "en"
+        updated = self._config.model_copy(update={"ui_language": normalized})
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {"ok": True, "ui_language": normalized}
+
+    def set_notifications(
+        self,
+        notify_on_complete: bool,
+        sound_on_complete: bool,
+    ) -> dict[str, Any]:
+        """Persist desktop notification and completion chime preferences."""
+        updated = self._config.model_copy(
+            update={
+                "notify_on_complete": bool(notify_on_complete),
+                "sound_on_complete": bool(sound_on_complete),
+            }
+        )
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        return {
+            "ok": True,
+            "notify_on_complete": updated.notify_on_complete,
+            "sound_on_complete": updated.sound_on_complete,
+        }
+
+    def apply_quality_preset(self, preset_id: str) -> dict[str, Any]:
+        """Apply a predefined quality preset and refresh pre-flight estimates."""
+        key = preset_id.strip().lower()
+        preset_updates = QUALITY_PRESETS.get(key)
+        if preset_updates is None:
+            return {"ok": False, "error": f"Unknown quality preset: {preset_id}"}
+
+        updated = self._config.model_copy(update=dict(preset_updates))
+        try:
+            self._config_manager.save(updated)
+        except DnDScribeError as exc:
+            return {"ok": False, "error": exc.user_message}
+        self._config = updated
+        if self._selected_input_path is not None:
+            self.refresh_preflight()
+        return {
+            "ok": True,
+            "preset_id": key,
+            "state": self._serialize_config_state(),
+        }
 
     def set_api_plan(self, is_free_tier: bool) -> dict[str, Any]:
         """Persist the selected API plan ('Free Tier' vs 'Paid Tier') immediately."""
@@ -795,8 +872,36 @@ class DesktopBridge:
                     "summary": summary.model_dump(mode="json"),
                     "completed_outputs": list(self._completed_outputs),
                     "output_usage": dict(self._output_usage),
+                    "sound_on_complete": self._config.sound_on_complete,
                 },
             )
+            if (
+                self._config.notify_on_complete
+                and not summary.cancelled
+                and (summary.processed > 0 or summary.failed > 0)
+            ):
+                has_only_errors = summary.failed > 0 and summary.processed == 0
+                if self._config.ui_language == "it":
+                    title = (
+                        "DnD Scribe — Trascrizione terminata con errori"
+                        if has_only_errors
+                        else "DnD Scribe — Trascrizione completata"
+                    )
+                    body = (
+                        f"{summary.processed} completati, {summary.skipped} saltati, "
+                        f"{summary.failed} falliti."
+                    )
+                else:
+                    title = (
+                        "DnD Scribe — Transcription Finished with Errors"
+                        if has_only_errors
+                        else "DnD Scribe — Transcription Complete"
+                    )
+                    body = (
+                        f"{summary.processed} processed, {summary.skipped} skipped, "
+                        f"{summary.failed} failed."
+                    )
+                send_desktop_notification(title, body)
         except (AuthenticationError, RateLimitError) as exc:
             self._emit_js(
                 "run_error",

@@ -98,6 +98,12 @@ In **Settings**, you can independently tune models and reasoning for each phase:
 - **Phase 1 Thinking (Audio):** Defaults to **Low (Recommended)**, keeping reasoning token costs low while improving speaker diarization and name consistency over zero thinking. You can also select **Off / Minimal (Lowest cost)** (`thinking_budget=0` with automatic fallback if a model requires `MINIMAL`/`LOW`) or **Model Default**.
 - **Phase 2 Thinking (Summary):** Defaults to **Model Default** (or choose **High Reasoning**, **Low**, or **Off / Minimal**) for the single global summary call.
 
+### Quality Presets, UI Language & Completion Alerts (Config / Backend)
+DnD Scribe's configuration and desktop bridge now support:
+- **UI Language (`ui_language`):** `"en"` or `"it"`, auto-detected from the OS locale on first launch when no `config.json` exists yet.
+- **Quality Presets (`balanced`, `free_tier`, `max_quality`):** Predefined combinations of thinking modes, chunking defaults, and silence trimming (`balanced` and `max_quality` preserve your active Free/Paid API plan).
+- **Completion Alerts (`notify_on_complete`, `sound_on_complete`):** Cross-platform OS desktop notifications (Windows toast, macOS Notification Center, Linux `notify-send`) fired on non-cancelled run completion, plus persisted chime preference (UI toggles and controls are introduced in Milestone 6).
+
 ### Customizing the 2-Phase Prompts
 1. In **Settings**, expand **Advanced Prompts (2-Phase Pipeline)**.
 2. Customize either prompt independently while keeping `{party_info}` and `{output_language}` placeholders:

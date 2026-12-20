@@ -8,11 +8,13 @@ from pathlib import Path
 import pytest
 
 from src.core.config_manager import (
+    QUALITY_PRESETS,
     AppConfig,
     CampaignPreset,
     ConfigManager,
     PartyMember,
     SecretRedactingFilter,
+    detect_default_ui_language,
     mask_api_key,
     redact_secret,
 )
@@ -74,7 +76,10 @@ def test_load_defaults_and_env_fallback(
     assert config.api_key == "env-secret-123456"
     assert config.show_preview_models is False
     assert config.output_language == "auto"
+    assert config.ui_language in ("en", "it")
     assert config.theme == "dark"
+    assert config.notify_on_complete is True
+    assert config.sound_on_complete is True
     assert config.overwrite_existing is False
     assert config.enable_chunking is True
     assert config.is_free_tier is True
@@ -104,7 +109,10 @@ def test_save_and_load_roundtrip(
         summary_model="gemini-4-neon",
         show_preview_models=True,
         output_language="Italian",
+        ui_language="it",
         theme="light",
+        notify_on_complete=False,
+        sound_on_complete=False,
         overwrite_existing=True,
         enable_chunking=True,
         is_free_tier=False,
@@ -128,7 +136,11 @@ def test_save_and_load_roundtrip(
     assert loaded.summary_model == "gemini-4-neon"
     assert loaded.show_preview_models is True
     assert loaded.output_language == "Italian"
+    assert loaded.ui_language == "it"
     assert loaded.theme == "light"
+    assert loaded.notify_on_complete is False
+    assert loaded.sound_on_complete is False
+    assert AppConfig(ui_language="fr").ui_language == "en"
     assert loaded.overwrite_existing is True
     assert loaded.phase1_thinking_mode == "off"
     assert loaded.phase2_thinking_mode == "high"
@@ -202,3 +214,41 @@ def test_preset_upsert_delete_and_active_members(
     assert cfg.active_preset is None
     assert ConfigManager.get_active_glossary(cfg) == ""
     assert ConfigManager.get_active_members(cfg) == []
+
+
+def test_detect_default_ui_language_and_first_run_only(
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OS locale detection should select 'it' only for Italian and only on first run."""
+    monkeypatch.setattr("src.core.config_manager.locale.getlocale", lambda: ("it_IT", "UTF-8"))
+    assert detect_default_ui_language() == "it"
+
+    monkeypatch.setattr(
+        "src.core.config_manager.locale.getlocale",
+        lambda: ("Italian_Italy", "1252"),
+    )
+    assert detect_default_ui_language() == "it"
+
+    monkeypatch.setattr("src.core.config_manager.locale.getlocale", lambda: ("en_US", "UTF-8"))
+    assert detect_default_ui_language() == "en"
+
+    monkeypatch.setattr("src.core.config_manager.locale.getlocale", lambda: (None, None))
+    monkeypatch.delenv("LC_ALL", raising=False)
+    monkeypatch.setenv("LANG", "it_IT.UTF-8")
+    assert detect_default_ui_language() == "it"
+
+    manager = ConfigManager(config_dir=tmp_config_dir)
+    assert manager.load().ui_language == "it"
+
+    manager.save(AppConfig(ui_language="en"))
+    assert manager.load().ui_language == "en"
+
+
+def test_quality_presets_structure() -> None:
+    """Quality presets should expose balanced, free_tier, and max_quality safely."""
+    assert set(QUALITY_PRESETS.keys()) == {"balanced", "free_tier", "max_quality"}
+    assert "is_free_tier" not in QUALITY_PRESETS["balanced"]
+    assert "is_free_tier" not in QUALITY_PRESETS["max_quality"]
+    assert QUALITY_PRESETS["free_tier"]["is_free_tier"] is True
+    assert QUALITY_PRESETS["free_tier"]["trim_silence"] is True

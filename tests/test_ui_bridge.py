@@ -10,6 +10,7 @@ import pytest
 from src.core.audio_converter import AudioConverter
 from src.core.config_manager import ConfigManager
 from src.core.gemini_client import GeminiClient, ModelInfo
+from src.core.pipeline import BatchSummary, TranscriptionPipeline
 from src.ui.bridge import DesktopBridge
 
 
@@ -168,5 +169,114 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
         assert bridge.open_folder(str(notes_file))["ok"] is True
         assert opened == [notes_file]
         assert revealed == [notes_file]
+    finally:
+        bridge.shutdown()
+
+
+def test_bridge_ui_language_notifications_and_quality_presets(
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bridge should persist UI language, notifications, and apply presets cleanly."""
+    mock_client = MagicMock(spec=GeminiClient)
+    bridge = DesktopBridge(
+        config_manager=ConfigManager(config_dir=tmp_config_dir),
+        audio_converter=MagicMock(spec=AudioConverter),
+        gemini_client_factory=lambda _: mock_client,
+    )
+    try:
+        bridge.get_initial_state()
+
+        lang_res = bridge.set_ui_language("it")
+        assert lang_res == {"ok": True, "ui_language": "it"}
+        assert bridge.get_initial_state()["ui_language"] == "it"
+
+        assert bridge.set_ui_language("de")["ui_language"] == "en"
+
+        notif_res = bridge.set_notifications(False, True)
+        assert notif_res == {
+            "ok": True,
+            "notify_on_complete": False,
+            "sound_on_complete": True,
+        }
+        reloaded = bridge.get_initial_state()
+        assert reloaded["notify_on_complete"] is False
+        assert reloaded["sound_on_complete"] is True
+
+        # Switch to Paid Tier first, then verify balanced/max_quality keep Paid Tier
+        bridge.set_api_plan(False)
+        balanced_res = bridge.apply_quality_preset("balanced")
+        assert balanced_res["ok"] is True
+        assert balanced_res["state"]["chunking"]["is_free_tier"] is False
+        assert balanced_res["state"]["phase1_thinking_mode"] == "low"
+        assert balanced_res["state"]["phase2_thinking_mode"] == "default"
+        assert balanced_res["state"]["trim_silence"] is False
+
+        max_res = bridge.apply_quality_preset("max_quality")
+        assert max_res["ok"] is True
+        assert max_res["state"]["chunking"]["is_free_tier"] is False
+        assert max_res["state"]["phase1_thinking_mode"] == "default"
+        assert max_res["state"]["phase2_thinking_mode"] == "high"
+
+        free_res = bridge.apply_quality_preset("free_tier")
+        assert free_res["ok"] is True
+        assert free_res["state"]["chunking"]["is_free_tier"] is True
+        assert free_res["state"]["phase1_thinking_mode"] == "off"
+        assert free_res["state"]["phase2_thinking_mode"] == "low"
+        assert free_res["state"]["trim_silence"] is True
+
+        bad_res = bridge.apply_quality_preset("nonexistent")
+        assert bad_res["ok"] is False
+
+        # Verify completion notification and sound payload behavior
+        notifications: list[tuple[str, str]] = []
+        emitted: list[tuple[str, dict[str, object]]] = []
+        monkeypatch.setattr(
+            "src.ui.bridge.send_desktop_notification",
+            lambda title, body: notifications.append((title, body)) or True,
+        )
+        monkeypatch.setattr(
+            bridge,
+            "_emit_js",
+            lambda name, payload: emitted.append((name, payload)),
+        )
+        bridge.save_settings({"api_key": "test-key-123", "selected_model": "gemini-4-hydrogen"})
+
+        async def _fake_worker(
+            _pipeline: TranscriptionPipeline,
+            _on_progress: object,
+        ) -> BatchSummary:
+            return BatchSummary(processed=1, skipped=0, failed=0, cancelled=False)
+
+        async def _cancelled_worker(
+            _pipeline: TranscriptionPipeline,
+            _on_progress: object,
+        ) -> BatchSummary:
+            return BatchSummary(processed=0, skipped=0, failed=0, cancelled=True)
+
+        # notify_on_complete is False -> no notification
+        bridge._run_coro(bridge._execute_background_task(_fake_worker))
+        assert notifications == []
+        run_finished = [payload for name, payload in emitted if name == "run_finished"]
+        assert run_finished[-1]["sound_on_complete"] is True
+
+        # Enable notifications in Italian
+        bridge.set_ui_language("it")
+        bridge.set_notifications(True, False)
+        bridge._run_coro(bridge._execute_background_task(_fake_worker))
+        assert len(notifications) == 1
+        assert "Trascrizione completata" in notifications[0][0]
+        run_finished = [payload for name, payload in emitted if name == "run_finished"]
+        assert run_finished[-1]["sound_on_complete"] is False
+
+        # Cancelled runs should not trigger desktop notification
+        bridge._run_coro(bridge._execute_background_task(_cancelled_worker))
+        assert len(notifications) == 1
+
+        # English notification
+        bridge.set_ui_language("en")
+        bridge._run_coro(bridge._execute_background_task(_fake_worker))
+        assert len(notifications) == 2
+        assert "Transcription Complete" in notifications[1][0]
     finally:
         bridge.shutdown()

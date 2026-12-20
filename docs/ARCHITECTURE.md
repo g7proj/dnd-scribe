@@ -57,6 +57,7 @@ dnd-scribe/
 │   ├── test_audio_converter.py
 │   ├── test_config_manager.py
 │   ├── test_gemini_client.py
+│   ├── test_os_utils.py
 │   ├── test_pipeline.py
 │   ├── test_preflight.py
 │   ├── test_prompts.py
@@ -147,7 +148,7 @@ Configuration is modeled with **Pydantic v2** in `src/core/config_manager.py` an
 | `PartyMember` | `player_name: str`, `character_name: str`, `is_dm: bool` | Represents one participant at the table (`extra="ignore"` preserves compatibility with legacy configs). |
 | `CampaignPreset` | `name: str`, `members: list[PartyMember]`, `glossary: str` | Named party roster & canonical glossary preset for quick campaign switching. |
 | `ChunkingConfig` | `enabled: bool`, `is_free_tier: bool`, `chunk_duration_minutes: int`, `overlap_seconds: int`, `request_delay_seconds: int`, `max_rate_limit_retries: int`, `silence_search_window_seconds: int` | Long-audio splitting and API-tier pacing (`effective_request_delay_seconds` is `0` when `is_free_tier=False`). |
-| `AppConfig` | `api_key: str`, `selected_model: str`, `summary_model: str`, `show_preview_models: bool`, `output_language: str`, `theme: str`, `overwrite_existing: bool`, `trim_silence: bool`, `phase1_thinking_mode: str`, `phase2_thinking_mode: str`, `chunk_prompt: str`, `summary_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `working_roster: list[PartyMember]`, `working_glossary: str`, `last_input_dir: str \| None`, `enable_chunking: bool`, `is_free_tier: bool`, `chunk_duration_minutes: int`, `chunk_overlap_seconds: int`, `request_delay_seconds: int` | Persisted application settings, Phase 1/Phase 2 models, audio silence trimming (`trim_silence`), API tier (`is_free_tier`), per-phase thinking modes, 2-phase prompts, UI theme (`"dark"` or `"light"`), presets, working roster, and canonical glossary. |
+| `AppConfig` | `api_key: str`, `selected_model: str`, `summary_model: str`, `show_preview_models: bool`, `output_language: str`, `ui_language: str`, `theme: str`, `notify_on_complete: bool`, `sound_on_complete: bool`, `overwrite_existing: bool`, `trim_silence: bool`, `phase1_thinking_mode: str`, `phase2_thinking_mode: str`, `chunk_prompt: str`, `summary_prompt: str`, `active_preset: str \| None`, `presets: list[CampaignPreset]`, `working_roster: list[PartyMember]`, `working_glossary: str`, `last_input_dir: str \| None`, `enable_chunking: bool`, `is_free_tier: bool`, `chunk_duration_minutes: int`, `chunk_overlap_seconds: int`, `request_delay_seconds: int` | Persisted application settings, Phase 1/Phase 2 models, audio silence trimming (`trim_silence`), API tier (`is_free_tier`), per-phase thinking modes, 2-phase prompts, UI theme (`"dark"` or `"light"`), UI language (`"en"` or `"it"`, auto-detected via `detect_default_ui_language()` on first run), completion alert flags (`notify_on_complete`, `sound_on_complete`), presets, working roster, and canonical glossary. |
 
 ### Security & Secret Handling
 - `GEMINI_API_KEY` is never hardcoded or emitted in logs (`AppConfig.__repr__` / `__str__` use `mask_api_key()`, and `SecretRedactingFilter` scrubs active secrets from all Python `logging` records).
@@ -169,4 +170,4 @@ All `src/core/` modules and `src/ui/bridge.py` are covered by `pytest` unit test
 
 - **Runtime Entrypoint:** `src/main.py` configures logging and calls `run_desktop_app()` in `src/ui/app.py`, which binds `DesktopBridge` to a `pywebview` window (`http_server=True`) serving `src/ui/web/index.html`.
 - **PyInstaller Packaging:** Package `src/ui/web/` assets (`--add-data`, which also bundles `src/ui/web/locales/` when present) and `--collect-all imageio_ffmpeg` on the target OS to produce standalone Windows (`.exe`) and macOS (`.app`) binaries.
-- **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening cleanly, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.
+- **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening and fail-safe desktop notifications (`send_desktop_notification()`, passing text via environment variables or `argv` with zero third-party dependencies), `QUALITY_PRESETS` defines `"balanced"`, `"free_tier"`, and `"max_quality"` profiles in `src/core/config_manager.py`, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import locale
 import logging
 import os
 import tempfile
@@ -27,8 +28,63 @@ SUPPORTED_OUTPUT_LANGUAGES: tuple[tuple[str, str], ...] = (
     ("Portuguese", "Portuguese"),
 )
 
+SUPPORTED_UI_LANGUAGES: tuple[str, ...] = ("en", "it")
+
+QUALITY_PRESETS: dict[str, dict[str, Any]] = {
+    "balanced": {
+        "phase1_thinking_mode": "low",
+        "phase2_thinking_mode": "default",
+        "enable_chunking": True,
+        "chunk_duration_minutes": 60,
+        "chunk_overlap_seconds": 60,
+        "trim_silence": False,
+    },
+    "free_tier": {
+        "is_free_tier": True,
+        "phase1_thinking_mode": "off",
+        "phase2_thinking_mode": "low",
+        "enable_chunking": True,
+        "chunk_duration_minutes": 60,
+        "chunk_overlap_seconds": 60,
+        "request_delay_seconds": 65,
+        "trim_silence": True,
+    },
+    "max_quality": {
+        "phase1_thinking_mode": "default",
+        "phase2_thinking_mode": "high",
+        "enable_chunking": True,
+        "chunk_duration_minutes": 60,
+        "chunk_overlap_seconds": 60,
+        "trim_silence": False,
+    },
+}
+
 PHASE1_THINKING_MODES: tuple[str, ...] = ("off", "low", "default")
 PHASE2_THINKING_MODES: tuple[str, ...] = ("off", "low", "default", "high")
+
+
+def detect_default_ui_language() -> str:
+    """Detect the preferred default UI language from the operating system locale.
+
+    Inspects ``locale.getlocale()`` and falls back to ``LC_ALL`` / ``LANG``
+    environment variables. Returns ``"it"`` for Italian locales and ``"en"``
+    for everything else.
+
+    Returns:
+        Normalized UI language code (``"en"`` or ``"it"``).
+    """
+    raw_locale = ""
+    try:
+        loc_info = locale.getlocale()
+        if loc_info and loc_info[0]:
+            raw_locale = loc_info[0]
+    except (ValueError, AttributeError):
+        raw_locale = ""
+
+    if not raw_locale:
+        raw_locale = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+
+    return "it" if raw_locale.strip().lower().startswith("it") else "en"
 
 
 def mask_api_key(api_key: str) -> str:
@@ -195,7 +251,10 @@ class AppConfig(BaseModel):
     summary_model: str = ""
     show_preview_models: bool = False
     output_language: str = "auto"
+    ui_language: str = "en"
     theme: str = "dark"
+    notify_on_complete: bool = True
+    sound_on_complete: bool = True
     overwrite_existing: bool = False
     chunk_prompt: str = DEFAULT_CHUNK_PROMPT
     summary_prompt: str = DEFAULT_SUMMARY_PROMPT
@@ -234,6 +293,11 @@ class AppConfig(BaseModel):
     @classmethod
     def _strip_key_and_model(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("ui_language")
+    @classmethod
+    def _normalize_ui_language(cls, value: str) -> str:
+        return "it" if value.strip().lower() == "it" else "en"
 
     @field_validator("theme")
     @classmethod
@@ -309,7 +373,7 @@ class ConfigManager:
         """
         env_key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not self.config_path.exists():
-            return AppConfig(api_key=env_key)
+            return AppConfig(api_key=env_key, ui_language=detect_default_ui_language())
 
         try:
             raw_text = self.config_path.read_text(encoding="utf-8")
