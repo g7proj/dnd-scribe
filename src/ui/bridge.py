@@ -137,6 +137,7 @@ class DesktopBridge:
         self._checkpoint_dir = checkpoint_dir
 
         self._config = AppConfig()
+        self._input_lock = threading.RLock()
         self._input_mode: str = "file"
         self._selected_input_path: Path | None = None
         self._last_preflight: PreflightReport | None = None
@@ -679,23 +680,136 @@ class DesktopBridge:
     def set_input_mode(self, mode: str) -> dict[str, Any]:
         """Switch between ``'file'`` and ``'folder'`` and clear stale selection."""
         normalized = "folder" if mode == "folder" else "file"
-        self._input_mode = normalized
-        self._selected_input_path = None
-        self._last_preflight = None
-        return {
-            "ok": True,
-            "input_mode": self._input_mode,
-            "selected_input_path": "",
-            "preflight": None,
-        }
+        with self._input_lock:
+            self._input_mode = normalized
+            self._selected_input_path = None
+            self._last_preflight = None
+            return {
+                "ok": True,
+                "input_mode": self._input_mode,
+                "selected_input_path": "",
+                "preflight": None,
+            }
+
+    def select_input_path(
+        self,
+        path_str: str,
+        *,
+        emit_event: bool = False,
+    ) -> dict[str, Any]:
+        """Validate an audio file or session folder, auto-detect mode, and run pre-flight.
+
+        Args:
+            path_str: Local filesystem path selected via dialog or drag-and-drop.
+            emit_event: When ``True``, emit ``input_selected`` or ``input_error`` to JS.
+
+        Returns:
+            Result payload with ``ok``, ``input_mode``, ``selected_input_path``,
+            ``existing_notes_path``, and ``preflight`` (or ``error_code`` / ``error``).
+        """
+        with self._input_lock:
+            if self._is_running:
+                err: dict[str, Any] = {
+                    "ok": False,
+                    "error_code": "run_in_progress",
+                    "error": "Cannot change input while a transcription is running.",
+                }
+                if emit_event:
+                    self._emit_js("input_error", err)
+                return err
+
+            cleaned = path_str.strip()
+            if not cleaned:
+                err = {
+                    "ok": False,
+                    "error_code": "path_not_found",
+                    "error": "Selected path does not exist: (empty)",
+                }
+                if emit_event:
+                    self._emit_js("input_error", err)
+                return err
+
+            chosen = Path(cleaned)
+            if not chosen.exists():
+                err = {
+                    "ok": False,
+                    "error_code": "path_not_found",
+                    "error": f"Selected path does not exist: {cleaned}",
+                }
+                if emit_event:
+                    self._emit_js("input_error", err)
+                return err
+
+            if chosen.is_dir():
+                normalized = "folder"
+            elif chosen.is_file():
+                if chosen.suffix.lower() not in SUPPORTED_AUDIO_EXTENSIONS:
+                    supported = ", ".join(sorted(SUPPORTED_AUDIO_EXTENSIONS))
+                    err = {
+                        "ok": False,
+                        "error_code": "unsupported_format",
+                        "error": (
+                            f"Unsupported audio format '{chosen.suffix}'. "
+                            f"Supported formats: {supported}."
+                        ),
+                    }
+                    if emit_event:
+                        self._emit_js("input_error", err)
+                    return err
+                normalized = "file"
+            else:
+                err = {
+                    "ok": False,
+                    "error_code": "path_not_found",
+                    "error": f"Invalid input path: {cleaned}",
+                }
+                if emit_event:
+                    self._emit_js("input_error", err)
+                return err
+
+            self._input_mode = normalized
+            self._selected_input_path = chosen
+            remember_dir = str(chosen.parent if normalized == "file" else chosen)
+            updated = self._config.model_copy(update={"last_input_dir": remember_dir})
+            try:
+                self._config_manager.save(updated)
+                self._config = updated
+            except DnDScribeError:
+                pass
+
+            preflight_res = self.refresh_preflight()
+            existing_notes_path: str | None = None
+            if normalized == "file":
+                candidate = get_output_markdown_path(chosen)
+                if candidate.is_file():
+                    existing_notes_path = str(candidate)
+
+            payload: dict[str, Any] = {
+                "ok": preflight_res.get("ok", True),
+                "cancelled": False,
+                "input_mode": self._input_mode,
+                "selected_input_path": str(chosen),
+                "existing_notes_path": existing_notes_path,
+                "preflight": preflight_res.get("preflight"),
+                "error": preflight_res.get("error"),
+            }
+            if emit_event:
+                event_name = "input_selected" if payload["ok"] else "input_error"
+                self._emit_js(event_name, payload)
+            return payload
 
     def browse_input(self, mode: str) -> dict[str, Any]:
         """Open a native OS file or folder dialog and run pre-flight inspection."""
         if self._window is None:
             return {"ok": False, "error": "Application window is not initialized."}
+        if self._is_running:
+            return {
+                "ok": False,
+                "error_code": "run_in_progress",
+                "error": "Cannot change input while a transcription is running.",
+            }
 
         normalized = "folder" if mode == "folder" else "file"
-        self._input_mode = normalized
         initial_dir = self._config.last_input_dir or ""
 
         if normalized == "file":
@@ -715,43 +829,21 @@ class DesktopBridge:
         if not selection:
             return {"ok": True, "cancelled": True}
 
-        chosen = Path(selection[0])
-        self._selected_input_path = chosen
-        remember_dir = str(chosen.parent if normalized == "file" else chosen)
-        updated = self._config.model_copy(update={"last_input_dir": remember_dir})
-        try:
-            self._config_manager.save(updated)
-            self._config = updated
-        except DnDScribeError:
-            pass
-
-        preflight_res = self.refresh_preflight()
-        existing_notes_path: str | None = None
-        if normalized == "file":
-            candidate = get_output_markdown_path(chosen)
-            if candidate.is_file():
-                existing_notes_path = str(candidate)
-
-        return {
-            "ok": preflight_res.get("ok", True),
-            "cancelled": False,
-            "selected_input_path": str(chosen),
-            "existing_notes_path": existing_notes_path,
-            "preflight": preflight_res.get("preflight"),
-            "error": preflight_res.get("error"),
-        }
+        return self.select_input_path(selection[0], emit_event=False)
 
     def refresh_preflight(self) -> dict[str, Any]:
         """Run pre-flight discovery, duration probing, and Gemini API token checks."""
-        if self._selected_input_path is None:
-            self._last_preflight = None
-            return {"ok": True, "preflight": None}
+        with self._input_lock:
+            target_path = self._selected_input_path
+            if target_path is None:
+                self._last_preflight = None
+                return {"ok": True, "preflight": None}
 
         try:
             model_info = self._run_coro(self._ensure_selected_model_info())
             report = self._run_coro(
                 inspect_input_target(
-                    self._selected_input_path,
+                    target_path,
                     overwrite_existing=self._config.overwrite_existing,
                     chunking=self._config.chunking_config,
                     model_info=model_info,
@@ -764,10 +856,12 @@ class DesktopBridge:
                 )
             )
         except DnDScribeError as exc:
-            self._last_preflight = None
+            with self._input_lock:
+                self._last_preflight = None
             return {"ok": False, "preflight": None, "error": exc.user_message}
 
-        self._last_preflight = report
+        with self._input_lock:
+            self._last_preflight = report
         return {
             "ok": True,
             "preflight": report.model_dump(mode="json"),

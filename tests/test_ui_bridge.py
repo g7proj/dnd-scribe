@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from webview.dom import DOMEventHandler
 
 from src.core.audio_converter import AudioConverter
 from src.core.config_manager import ChunkingConfig, ConfigManager
@@ -18,6 +20,7 @@ from src.core.pipeline import (
     TranscriptionPipeline,
     _compute_session_fingerprint,
 )
+from src.ui.app import attach_drag_and_drop
 from src.ui.bridge import DesktopBridge
 
 
@@ -504,5 +507,179 @@ def test_bridge_discard_checkpoint_and_paid_tier_output_costs(
         bridge.set_api_plan(True)
         assert bridge._serialize_config_state()["output_costs"] == {}
         assert bridge.read_notes_file(str(notes_file))["estimated_cost"] is None
+    finally:
+        bridge.shutdown()
+
+
+def test_bridge_select_input_path_auto_detect_and_events(
+    tmp_path: Path,
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """select_input_path must auto-detect file vs folder, guard errors, and emit JS events."""
+    session_dir = tmp_path / "campaign_folder"
+    session_dir.mkdir()
+    audio_file = session_dir / "ep01.mp3"
+    audio_file.write_bytes(b"MP3")
+    notes_file = session_dir / "ep01_notes.md"
+    notes_file.write_text("# Ep 01", encoding="utf-8")
+    unsupported_file = session_dir / "notes.txt"
+    unsupported_file.write_text("not audio", encoding="utf-8")
+
+    converter = MagicMock(spec=AudioConverter)
+    converter.get_audio_duration = AsyncMock(return_value=900.0)
+    mock_client = MagicMock(spec=GeminiClient)
+    mock_client.get_model_info = AsyncMock(return_value=None)
+
+    bridge = DesktopBridge(
+        config_manager=ConfigManager(config_dir=tmp_config_dir),
+        audio_converter=converter,
+        gemini_client_factory=lambda _: mock_client,
+    )
+    try:
+        bridge.get_initial_state()
+        emitted: list[tuple[str, dict[str, object]]] = []
+        monkeypatch.setattr(
+            bridge,
+            "_emit_js",
+            lambda name, payload: emitted.append((name, payload)),
+        )
+
+        # Single file auto-detects "file", detects existing notes, saves parent dir
+        file_res = bridge.select_input_path(str(audio_file), emit_event=True)
+        assert file_res["ok"] is True
+        assert file_res["input_mode"] == "file"
+        assert file_res["selected_input_path"] == str(audio_file)
+        assert file_res["existing_notes_path"] == str(notes_file)
+        assert file_res["preflight"]["pending_files"] == 1
+        assert bridge._config.last_input_dir == str(session_dir)
+        assert emitted[-1][0] == "input_selected"
+        assert emitted[-1][1]["input_mode"] == "file"
+
+        # Directory auto-detects "folder" and updates last_input_dir
+        dir_res = bridge.select_input_path(str(session_dir), emit_event=True)
+        assert dir_res["ok"] is True
+        assert dir_res["input_mode"] == "folder"
+        assert dir_res["existing_notes_path"] is None
+        assert dir_res["preflight"]["is_batch"] is True
+        assert bridge._config.last_input_dir == str(session_dir)
+        assert emitted[-1][0] == "input_selected"
+        assert emitted[-1][1]["input_mode"] == "folder"
+
+        # Unsupported extension -> error_code="unsupported_format" + input_error event
+        bad_ext = bridge.select_input_path(str(unsupported_file), emit_event=True)
+        assert bad_ext["ok"] is False
+        assert bad_ext["error_code"] == "unsupported_format"
+        assert emitted[-1][0] == "input_error"
+
+        # Missing / empty path -> error_code="path_not_found" + input_error event
+        missing = bridge.select_input_path(str(tmp_path / "ghost.mp3"), emit_event=True)
+        assert missing["ok"] is False
+        assert missing["error_code"] == "path_not_found"
+        assert emitted[-1][0] == "input_error"
+
+        empty = bridge.select_input_path("   ", emit_event=True)
+        assert empty["ok"] is False
+        assert empty["error_code"] == "path_not_found"
+        assert emitted[-1][0] == "input_error"
+
+        # Active run blocks input change
+        bridge._is_running = True
+        running = bridge.select_input_path(str(audio_file), emit_event=True)
+        assert running["ok"] is False
+        assert running["error_code"] == "run_in_progress"
+        assert emitted[-1][0] == "input_error"
+        bridge._is_running = False
+    finally:
+        bridge.shutdown()
+
+
+def test_attach_drag_and_drop_registers_dom_handlers_and_routes_drops(
+    tmp_path: Path,
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """attach_drag_and_drop should bind DOM handlers safely and forward valid drops."""
+
+    class _FakeEventSlot:
+        def __init__(self) -> None:
+            self.handlers: list[object] = []
+
+        def __iadd__(self, handler: object) -> _FakeEventSlot:
+            self.handlers.append(handler)
+            return self
+
+    audio_file = tmp_path / "dropped.m4a"
+    audio_file.write_bytes(b"M4A")
+
+    converter = MagicMock(spec=AudioConverter)
+    converter.get_audio_duration = AsyncMock(return_value=600.0)
+    mock_client = MagicMock(spec=GeminiClient)
+    mock_client.get_model_info = AsyncMock(return_value=None)
+
+    bridge = DesktopBridge(
+        config_manager=ConfigManager(config_dir=tmp_config_dir),
+        audio_converter=converter,
+        gemini_client_factory=lambda _: mock_client,
+    )
+    try:
+        bridge.get_initial_state()
+        emitted: list[tuple[str, dict[str, object]]] = []
+        monkeypatch.setattr(
+            bridge,
+            "_emit_js",
+            lambda name, payload: emitted.append((name, payload)),
+        )
+
+        dom_events = SimpleNamespace(
+            dragenter=_FakeEventSlot(),
+            dragover=_FakeEventSlot(),
+            drop=_FakeEventSlot(),
+        )
+        loaded_slot = _FakeEventSlot()
+        fake_window = SimpleNamespace(
+            events=SimpleNamespace(loaded=loaded_slot),
+            dom=SimpleNamespace(document=SimpleNamespace(events=dom_events)),
+        )
+
+        attach_drag_and_drop(fake_window, bridge)  # type: ignore[arg-type]
+        assert len(loaded_slot.handlers) == 1
+        on_loaded = loaded_slot.handlers[0]
+        assert callable(on_loaded)
+        on_loaded()
+
+        for slot in (dom_events.dragenter, dom_events.dragover, dom_events.drop):
+            assert len(slot.handlers) == 1
+            handler = slot.handlers[0]
+            assert isinstance(handler, DOMEventHandler)
+            assert handler.prevent_default is True
+            assert handler.stop_propagation is True
+
+        drop_handler = dom_events.drop.handlers[0]
+        assert isinstance(drop_handler, DOMEventHandler)
+
+        # Missing pywebviewFullPath is safely ignored
+        drop_handler.callback({"dataTransfer": {"files": [{"name": "dropped.m4a"}]}})
+        assert emitted == []
+
+        # Valid dropped file triggers auto-detected input selection event
+        drop_handler.callback(
+            {"dataTransfer": {"files": [{"pywebviewFullPath": str(audio_file)}]}}
+        )
+        assert len(emitted) == 1
+        assert emitted[0][0] == "input_selected"
+        assert emitted[0][1]["input_mode"] == "file"
+        assert emitted[0][1]["selected_input_path"] == str(audio_file)
+
+        # window.dom = None exits cleanly without raising
+        no_dom_loaded = _FakeEventSlot()
+        no_dom_window = SimpleNamespace(
+            events=SimpleNamespace(loaded=no_dom_loaded),
+            dom=None,
+        )
+        attach_drag_and_drop(no_dom_window, bridge)  # type: ignore[arg-type]
+        no_dom_cb = no_dom_loaded.handlers[0]
+        assert callable(no_dom_cb)
+        no_dom_cb()
     finally:
         bridge.shutdown()

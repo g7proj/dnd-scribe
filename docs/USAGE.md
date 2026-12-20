@@ -55,7 +55,7 @@ Open **Party Roster** in the left navigation sidebar:
 
 ## 4. Single-File vs. Batch Folder Workflow
 
-In the **Transcribe** view, choose **Single File** or **Batch Folder** (supported formats: `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`).
+In the **Transcribe** view, choose **Single File** or **Batch Folder** (supported formats: `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`), or drop an audio file or session folder directly onto the application window to auto-detect single-file vs. batch-folder mode through the same validated Pre-Flight flow (the visual drag-over hero dropzone glow is wired in Milestone 6).
 
 ### Pre-Flight Queue & Live Gemini API Token Check
 As soon as you pick a file or folder, the **Pre-Flight Queue & Token Estimate** card displays:
