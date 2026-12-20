@@ -48,7 +48,7 @@ dnd-scribe = "src.main:main"
 include = ["src*"]
 
 [tool.setuptools.package-data]
-"src.ui" = ["web/*", "web/locales/*"]
+"src.ui" = ["web/*", "web/locales/*", "web/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

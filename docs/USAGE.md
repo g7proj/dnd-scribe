@@ -57,7 +57,7 @@ Open **Party Roster** in the left navigation sidebar:
 
 ## 4. Single-File vs. Batch Folder Workflow
 
-In the **Transcribe** view, drag and drop an audio file or session folder directly anywhere on the window (supported formats: `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) — the dropzone glows gold and auto-detects **Single File** vs. **Batch Folder** mode. You can also click **Browse Audio File** or **Browse Session Folder**, or use **Clear** to reset your selection. The header also provides quick **Campaign** and **Output Language** switchers.
+In the **Transcribe** view, drag and drop an audio file or session folder directly anywhere on the window (supported formats: `.aac`, `.m4a`, `.wav`, `.mp3`, `.ogg`) — the dropzone glows emerald and auto-detects **Single File** vs. **Batch Folder** mode. You can also click **Browse Audio File** or **Browse Session Folder**, or use **Clear** to reset your selection. The header also provides quick **Campaign** and **Output Language** switchers.
 
 ### Pre-Flight Summary, Cost Estimate & Checkpoints
 As soon as you pick or drop a file or folder (a loading spinner appears while probing long recordings), the **Pre-Flight Summary** card displays:
@@ -72,7 +72,7 @@ As soon as you pick or drop a file or folder (a loading spinner appears while pr
 - Enable **Overwrite existing `*_notes.md` files in batch folder** if you want to regenerate notes (for example, after switching models or Output Language).
 
 ### Real-Time Execution
-Click **Start Transcription** to run the non-blocking pipeline. Track progress with the live **elapsed timer (`MM:SS`)**, pulsing 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), shimmer progress bar, cooldown countdown banner (when chunking), and **Technical Details / Activity Log** (collapsed by default; expand to inspect, select, or copy per-chunk and session token telemetry). A compact token badge (and indicative USD badge on **Paid Tier** only) appears in the **Generated Session Notes** header while keeping the saved `*_notes.md` file clean and portable. You can switch between **Light** (soft parchment) / **Dark** (obsidian gold) themes and **EN / IT** interface languages instantaneously from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
+Click **Start Transcription** to run the non-blocking pipeline. Track progress with the live **elapsed timer (`MM:SS`)**, pulsing 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), shimmer progress bar, cooldown countdown banner (when chunking), and **Technical Details / Activity Log** (collapsed by default; expand to inspect, select, or copy per-chunk and session token telemetry). A compact token badge (and indicative USD badge on **Paid Tier** only) appears in the **Generated Session Notes** header while keeping the saved `*_notes.md` file clean and portable. You can switch between **Light** (crisp paper) / **Dark** (obsidian emerald) themes and **EN / IT** interface languages instantaneously from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
 
 ---
 
@@ -120,7 +120,7 @@ In **Settings** -> **Basic** (or the sidebar **`EN | IT`** toggle):
 
 Once transcription finishes (or when you select a recording with an existing `*_notes.md`), the **Generated Session Notes** reader displays your formatted Markdown with:
 - **`Summary | Transcript | Full`** section tabs (defaults to **Summary** when present)
-- **Non-repeating 9-color speaker tags** (gold for the DM plus 8 distinct harmonious player slots pre-seeded from your active roster) plus ordered lists, blockquotes, and pipe tables
+- **Non-repeating 9-color speaker tags** (emerald for the DM plus 8 distinct harmonious player slots pre-seeded from your active roster) plus ordered lists, blockquotes, and pipe tables
 - **In-Notes Search** with live highlighting and Prev/Next jump arrows
 - **Quick Fix (Find & Replace)** with live match counting, **Case sensitive** / **Whole word** toggles (Unicode-safe for accented names), and atomic **Replace & Save**
 - **Suggested Glossary Terms** extracted offline (zero API cost) from the summary — click any `+ Term` chip or **Add All** to append to your active campaign glossary

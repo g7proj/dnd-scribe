@@ -10,6 +10,7 @@ from src.ui.bridge import DesktopBridge
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "src" / "ui" / "web"
 INDEX_HTML = WEB_DIR / "index.html"
+STYLES_CSS = WEB_DIR / "styles.css"
 APP_JS = WEB_DIR / "app.js"
 LOCALES_DIR = WEB_DIR / "locales"
 
@@ -74,3 +75,26 @@ def test_app_js_bridge_api_calls_exist_on_desktop_bridge() -> None:
     assert missing_methods == [], (
         f"Bridge methods called from app.js missing on DesktopBridge: {missing_methods}"
     )
+
+
+def test_styles_css_bundled_fonts_exist_and_are_valid_woff2() -> None:
+    """Every local font referenced in styles.css must exist as a valid .woff2 file."""
+    css = STYLES_CSS.read_text(encoding="utf-8")
+    font_refs = sorted(set(re.findall(r'url\("\./fonts/([^"]+\.woff2)"\)', css)))
+    assert len(font_refs) >= 3, f"Expected at least 3 bundled font files, got: {font_refs}"
+
+    for filename in font_refs:
+        font_path = WEB_DIR / "fonts" / filename
+        assert font_path.is_file(), f"Missing bundled font file: {font_path}"
+        data = font_path.read_bytes()
+        assert len(data) > 5 * 1024, f"Bundled font file unexpectedly small: {font_path}"
+        assert data[:4] == b"wOF2", f"Invalid WOFF2 magic header in: {font_path}"
+
+    assert "rgba(216, 162, 74" not in css, "Stale gold rgba(216, 162, 74...) left in styles.css"
+
+
+def test_brand_header_has_emblem_and_no_subtitle() -> None:
+    """Sidebar brand header must include the emblem badge and omit the old subtitle."""
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert 'class="brand-emblem"' in html
+    assert 'class="brand-subtitle"' not in html

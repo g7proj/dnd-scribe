@@ -2,7 +2,7 @@
   "use strict";
 
   const EMBEDDED_FALLBACK_EN = {
-    brand: { title: "DnD Scribe", subtitle: "Session Chronicler" },
+    brand: { title: "DnD Scribe" },
     nav: { transcribe: "Transcribe", roster: "Party Roster", settings: "Settings" },
     common: { ok: "OK", error: "Error", notice: "Notice" },
     settings: {

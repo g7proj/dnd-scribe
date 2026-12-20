@@ -12,18 +12,19 @@
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-emblem" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
-            <polygon points="16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5" stroke="currentColor" stroke-width="1.8" fill="rgba(216,162,74,0.12)" />
-            <polygon points="16,2 25,13 16,21 7,13" stroke="currentColor" stroke-width="1.2" opacity="0.85" />
-            <line x1="16" y1="21" x2="16" y2="30" stroke="currentColor" stroke-width="1.2" opacity="0.85" />
-            <line x1="7" y1="13" x2="3" y2="22.5" stroke="currentColor" stroke-width="1.1" opacity="0.65" />
-            <line x1="25" y1="13" x2="29" y2="22.5" stroke="currentColor" stroke-width="1.1" opacity="0.65" />
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <polygon points="16,2.5 27.7,9.25 27.7,22.75 16,29.5 4.3,22.75 4.3,9.25" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+            <line x1="16" y1="2.5" x2="16" y2="6.5" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+            <line x1="4.3" y1="9.25" x2="10.2" y2="14.2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+            <line x1="27.7" y1="9.25" x2="21.8" y2="14.2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+            <line x1="4.3" y1="22.75" x2="10.2" y2="14.2" stroke="currentColor" stroke-width="1.2" opacity="0.4" />
+            <line x1="27.7" y1="22.75" x2="21.8" y2="14.2" stroke="currentColor" stroke-width="1.2" opacity="0.4" />
+            <path d="M16 6.5 L21.8 14.2 L16 25.5 L10.2 14.2 Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <line x1="16" y1="15.8" x2="16" y2="25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            <circle cx="16" cy="14.4" r="1.45" fill="currentColor" />
           </svg>
         </div>
-        <div>
-          <div class="brand-title" data-i18n="brand.title">DnD Scribe</div>
-          <div class="brand-subtitle" data-i18n="brand.subtitle">Session Chronicler</div>
-        </div>
+        <div class="brand-title" data-i18n="brand.title">DnD Scribe</div>
       </div>
 
       <nav class="nav-list" aria-label="Primary Navigation" data-i18n-aria-label="nav.label">
@@ -62,14 +63,14 @@
 
         <div class="utility-controls">
           <div class="theme-switcher" role="group" aria-label="Appearance theme" data-i18n-aria-label="theme.label">
-            <button class="theme-btn" id="theme-light-btn" type="button" data-theme-value="light" data-i18n-title="theme.lightTitle" title="Parchment light theme">
+            <button class="theme-btn" id="theme-light-btn" type="button" data-theme-value="light" data-i18n-title="theme.lightTitle" title="Paper light theme">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="4" />
                 <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
               </svg>
               <span data-i18n="theme.light">Light</span>
             </button>
-            <button class="theme-btn is-active" id="theme-dark-btn" type="button" data-theme-value="dark" data-i18n-title="theme.darkTitle" title="Obsidian dark theme">
+            <button class="theme-btn is-active" id="theme-dark-btn" type="button" data-theme-value="dark" data-i18n-title="theme.darkTitle" title="Emerald dark theme">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
               </svg>

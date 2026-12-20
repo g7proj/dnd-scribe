@@ -1,0 +1,19 @@
+Bundled Offline Web Fonts — License Notice
+===========================================
+
+All font files in this directory are distributed under the SIL Open Font License,
+Version 1.1 (https://openfontlicense.org/).
+
+Included font families:
+
+1. Fraunces (fraunces-latin.woff2, fraunces-latin-ext.woff2)
+   Copyright (c) Undercase Type (https://github.com/undercasetype/Fraunces)
+   Licensed under the SIL Open Font License, Version 1.1.
+
+2. Inter (inter-latin.woff2, inter-latin-ext.woff2)
+   Copyright (c) Rasmus Andersson (https://github.com/rsms/inter)
+   Licensed under the SIL Open Font License, Version 1.1.
+
+3. JetBrains Mono (jetbrains-mono-latin.woff2)
+   Copyright (c) JetBrains s.r.o. (https://github.com/JetBrains/JetBrainsMono)
+   Licensed under the SIL Open Font License, Version 1.1.

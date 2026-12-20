@@ -1,7 +1,6 @@
 {
   "brand": {
-    "title": "DnD Scribe",
-    "subtitle": "Session Chronicler"
+    "title": "DnD Scribe"
   },
   "nav": {
     "label": "Primary Navigation",
@@ -18,8 +17,8 @@
     "label": "Appearance theme",
     "light": "Light",
     "dark": "Dark",
-    "lightTitle": "Parchment light theme",
-    "darkTitle": "Obsidian dark theme",
+    "lightTitle": "Paper light theme",
+    "darkTitle": "Emerald dark theme",
     "saveError": "Failed to save theme."
   },
   "lang": {

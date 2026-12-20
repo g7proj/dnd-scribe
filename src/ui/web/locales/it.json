@@ -1,7 +1,6 @@
 {
   "brand": {
-    "title": "DnD Scribe",
-    "subtitle": "Cronista di Sessione"
+    "title": "DnD Scribe"
   },
   "nav": {
     "label": "Navigazione principale",
@@ -18,8 +17,8 @@
     "label": "Tema aspetto",
     "light": "Chiaro",
     "dark": "Scuro",
-    "lightTitle": "Tema pergamena chiaro",
-    "darkTitle": "Tema ossidiana scuro",
+    "lightTitle": "Tema carta chiaro",
+    "darkTitle": "Tema smeraldo scuro",
     "saveError": "Impossibile salvare il tema."
   },
   "lang": {

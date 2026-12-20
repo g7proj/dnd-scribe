@@ -90,7 +90,7 @@ def run_desktop_app() -> None:
         width=1220,
         height=840,
         min_size=(960, 700),
-        background_color="#0D0F14",
+        background_color="#111113",
         text_select=True,
     )
     if window is None:
