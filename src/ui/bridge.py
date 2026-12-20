@@ -47,7 +47,11 @@ from src.core.pipeline import (
     TranscriptionPipeline,
     get_output_markdown_path,
 )
+from src.core.pipeline import (
+    discard_checkpoint as discard_pipeline_checkpoint,
+)
 from src.core.preflight import PreflightReport, inspect_input_target
+from src.core.pricing import estimate_actual_cost
 from src.core.prompts import DEFAULT_CHUNK_PROMPT, DEFAULT_SUMMARY_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -114,6 +118,7 @@ class DesktopBridge:
         config_manager: ConfigManager | None = None,
         audio_converter: AudioConverter | None = None,
         gemini_client_factory: Callable[[str], GeminiClient] | None = None,
+        checkpoint_dir: Path | None = None,
     ) -> None:
         """Initialize the desktop bridge and its background asyncio event loop.
 
@@ -121,6 +126,7 @@ class DesktopBridge:
             config_manager: Optional configuration persistence manager override.
             audio_converter: Optional audio converter override (useful in tests).
             gemini_client_factory: Optional factory constructing ``GeminiClient``.
+            checkpoint_dir: Optional checkpoint directory override (useful in tests).
         """
         self._window: webview.Window | None = None
         self._config_manager = config_manager or ConfigManager()
@@ -128,6 +134,7 @@ class DesktopBridge:
         self._gemini_client_factory = gemini_client_factory or (
             lambda key: GeminiClient(key)
         )
+        self._checkpoint_dir = checkpoint_dir
 
         self._config = AppConfig()
         self._input_mode: str = "file"
@@ -138,6 +145,7 @@ class DesktopBridge:
         self._is_running: bool = False
         self._completed_outputs: list[str] = []
         self._output_usage: dict[str, dict[str, Any]] = {}
+        self._output_costs: dict[str, dict[str, Any]] = {}
 
         self._secret_filter = SecretRedactingFilter()
         logging.getLogger().addFilter(self._secret_filter)
@@ -249,6 +257,7 @@ class DesktopBridge:
             "is_running": self._is_running,
             "completed_outputs": list(self._completed_outputs),
             "output_usage": dict(self._output_usage),
+            "output_costs": dict(self._output_costs),
         }
 
     def _build_filtered_models_payload(
@@ -521,6 +530,8 @@ class DesktopBridge:
         except DnDScribeError as exc:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
+        if flag:
+            self._output_costs = {}
         preflight = self.refresh_preflight() if self._selected_input_path else None
         return {
             "ok": True,
@@ -745,6 +756,11 @@ class DesktopBridge:
                     chunking=self._config.chunking_config,
                     model_info=model_info,
                     audio_converter=self._audio_converter,
+                    model_id=self._config.selected_model,
+                    output_language=self._config.output_language,
+                    trim_silence=self._config.trim_silence,
+                    summary_model_id=self._config.summary_model,
+                    checkpoint_dir=self._checkpoint_dir,
                 )
             )
         except DnDScribeError as exc:
@@ -758,6 +774,32 @@ class DesktopBridge:
             "selected_model_info": (
                 model_info.model_dump(mode="json") if model_info else None
             ),
+        }
+
+    def discard_checkpoint(self, audio_path_str: str) -> dict[str, Any]:
+        """Delete a saved chunk checkpoint for ``audio_path_str`` and refresh pre-flight."""
+        if self._is_running:
+            return {
+                "ok": False,
+                "error": "Cannot discard checkpoint while a transcription is in progress.",
+            }
+        cleaned = audio_path_str.strip()
+        if not cleaned:
+            return {"ok": False, "error": "No audio file path provided."}
+
+        deleted = discard_pipeline_checkpoint(
+            Path(cleaned),
+            model=self._config.selected_model,
+            chunking=self._config.chunking_config,
+            output_language=self._config.output_language,
+            trim_silence=self._config.trim_silence,
+            checkpoint_dir=self._checkpoint_dir,
+        )
+        refreshed = self.refresh_preflight()
+        return {
+            "ok": True,
+            "deleted": deleted,
+            "preflight": refreshed.get("preflight"),
         }
 
     def start_transcription(
@@ -855,6 +897,8 @@ class DesktopBridge:
     async def _execute_background_task(
         self,
         worker: Callable[[TranscriptionPipeline, ProgressCallback], Awaitable[BatchSummary]],
+        *,
+        cost_model_id: str | None = None,
     ) -> None:
         def on_progress(event: ProgressEvent) -> None:
             self._emit_js("progress", event.model_dump(mode="json"))
@@ -864,6 +908,7 @@ class DesktopBridge:
             pipeline = TranscriptionPipeline(
                 gemini_client=client,
                 audio_converter=self._audio_converter,
+                checkpoint_dir=self._checkpoint_dir,
             )
             summary = await worker(pipeline, on_progress)
             self._completed_outputs = [
@@ -876,12 +921,32 @@ class DesktopBridge:
                 for r in summary.results
                 if r.output_path is not None and not r.error and r.output_path.exists()
             }
+            if self._config.is_free_tier:
+                self._output_costs = {}
+            else:
+                effective_model = (cost_model_id or self._config.selected_model).strip()
+                costs: dict[str, dict[str, Any]] = {}
+                for result in summary.results:
+                    if (
+                        result.output_path is not None
+                        and not result.error
+                        and result.output_path.exists()
+                    ):
+                        estimate = estimate_actual_cost(
+                            result.usage,
+                            model_id=effective_model,
+                            is_free_tier=False,
+                        )
+                        if estimate is not None:
+                            costs[str(result.output_path)] = estimate.model_dump(mode="json")
+                self._output_costs = costs
             self._emit_js(
                 "run_finished",
                 {
                     "summary": summary.model_dump(mode="json"),
                     "completed_outputs": list(self._completed_outputs),
                     "output_usage": dict(self._output_usage),
+                    "output_costs": dict(self._output_costs),
                     "sound_on_complete": self._config.sound_on_complete,
                 },
             )
@@ -1000,7 +1065,7 @@ class DesktopBridge:
                 usage=result.usage,
             )
 
-        await self._execute_background_task(_worker)
+        await self._execute_background_task(_worker, cost_model_id=target_model)
 
     def read_notes_file(self, path_str: str) -> dict[str, Any]:
         """Read UTF-8 Markdown content, split sections, and suggest glossary terms."""
@@ -1025,6 +1090,9 @@ class DesktopBridge:
             "summary_markdown": sections.summary_markdown,
             "transcript_markdown": sections.transcript_markdown,
             "glossary_suggestions": suggestions,
+            "estimated_cost": (
+                None if self._config.is_free_tier else self._output_costs.get(str(target))
+            ),
         }
 
     def replace_in_notes(

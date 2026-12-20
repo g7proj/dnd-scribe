@@ -8,9 +8,16 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.core.audio_converter import AudioConverter
-from src.core.config_manager import ConfigManager
-from src.core.gemini_client import GeminiClient, ModelInfo
-from src.core.pipeline import BatchSummary, TranscriptionPipeline
+from src.core.config_manager import ChunkingConfig, ConfigManager
+from src.core.gemini_client import GeminiClient, ModelInfo, TokenUsage
+from src.core.pipeline import (
+    BatchSummary,
+    ChunkCheckpointEntry,
+    FileResult,
+    SessionCheckpoint,
+    TranscriptionPipeline,
+    _compute_session_fingerprint,
+)
 from src.ui.bridge import DesktopBridge
 
 
@@ -348,5 +355,154 @@ def test_bridge_notes_tools_and_glossary_enrichment(
         # Now suggestions should exclude the newly added term
         refreshed = bridge.read_notes_file(str(notes_file))
         assert refreshed["glossary_suggestions"] == []
+    finally:
+        bridge.shutdown()
+
+
+def test_bridge_discard_checkpoint_and_paid_tier_output_costs(
+    tmp_path: Path,
+    tmp_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bridge should manage checkpoints and expose output costs only on Paid Tier."""
+    ckpt_dir = tmp_path / "ckpts"
+    ckpt_dir.mkdir()
+    audio_file = tmp_path / "epic_session.mp3"
+    audio_file.write_bytes(b"MP3")
+    notes_file = tmp_path / "epic_session_notes.md"
+    notes_file.write_text("# Session\n\nDone.", encoding="utf-8")
+
+    converter = MagicMock(spec=AudioConverter)
+    converter.get_audio_duration = AsyncMock(return_value=10800.0)
+    mock_client = MagicMock(spec=GeminiClient)
+    mock_client.get_model_info = AsyncMock(return_value=None)
+
+    bridge = DesktopBridge(
+        config_manager=ConfigManager(config_dir=tmp_config_dir),
+        audio_converter=converter,
+        gemini_client_factory=lambda _: mock_client,
+        checkpoint_dir=ckpt_dir,
+    )
+    try:
+        bridge.get_initial_state()
+        chunking = ChunkingConfig(
+            enabled=True,
+            is_free_tier=False,
+            chunk_duration_minutes=60,
+            overlap_seconds=60,
+        )
+        bridge.save_settings(
+            {
+                "api_key": "test-key-123",
+                "selected_model": "gemini-2.5-flash",
+                "output_language": "en",
+                "chunking": chunking.model_dump(mode="json"),
+            }
+        )
+
+        # Create a matching checkpoint file
+        fingerprint = _compute_session_fingerprint(
+            audio_file,
+            "gemini-2.5-flash",
+            chunking,
+            "en",
+            trim_silence=False,
+        )
+        ckpt_path = ckpt_dir / f"{fingerprint}.json"
+        ckpt_path.write_text(
+            SessionCheckpoint(
+                fingerprint=fingerprint,
+                source_name=audio_file.name,
+                total_chunks=3,
+                entries={
+                    1: ChunkCheckpointEntry(
+                        index=1,
+                        start_label="00:00:00",
+                        end_label="01:00:00",
+                        transcript="Opening",
+                    )
+                },
+            ).model_dump_json(),
+            encoding="utf-8",
+        )
+
+        mock_window = MagicMock()
+        mock_window.create_file_dialog.return_value = [str(audio_file)]
+        bridge.set_window(mock_window)
+
+        browse_res = bridge.browse_input("file")
+        assert browse_res["preflight"]["estimated_cost"] is not None
+        assert browse_res["preflight"]["files"][0]["checkpoint"]["completed_chunks"] == 1
+
+        # Running guard blocks discard_checkpoint
+        bridge._is_running = True
+        assert bridge.discard_checkpoint(str(audio_file))["ok"] is False
+        bridge._is_running = False
+
+        # Discard removes file and refreshes pre-flight
+        discard_res = bridge.discard_checkpoint(str(audio_file))
+        assert discard_res["ok"] is True
+        assert discard_res["deleted"] is True
+        assert not ckpt_path.exists()
+        assert discard_res["preflight"]["files"][0]["checkpoint"] is None
+
+        # Second discard reports deleted=False
+        second_discard = bridge.discard_checkpoint(str(audio_file))
+        assert second_discard["ok"] is True
+        assert second_discard["deleted"] is False
+
+        # Verify output_costs populated on Paid Tier and hidden on Free Tier
+        emitted: list[tuple[str, dict[str, object]]] = []
+        monkeypatch.setattr(
+            bridge,
+            "_emit_js",
+            lambda name, payload: emitted.append((name, payload)),
+        )
+        usage = TokenUsage(
+            prompt_tokens=200_000,
+            candidates_tokens=20_000,
+            thoughts_tokens=5_000,
+            total_tokens=225_000,
+        )
+
+        async def _worker_with_usage(
+            _pipeline: TranscriptionPipeline,
+            _on_progress: object,
+        ) -> BatchSummary:
+            return BatchSummary(
+                processed=1,
+                results=[
+                    FileResult(
+                        source_path=audio_file,
+                        output_path=notes_file,
+                        usage=usage,
+                    )
+                ],
+                usage=usage,
+            )
+
+        # Free Tier run hides costs
+        bridge.set_api_plan(True)
+        bridge._run_coro(bridge._execute_background_task(_worker_with_usage))
+        free_finished = [payload for name, payload in emitted if name == "run_finished"][-1]
+        assert free_finished["output_costs"] == {}
+        assert bridge._serialize_config_state()["output_costs"] == {}
+        assert bridge.read_notes_file(str(notes_file))["estimated_cost"] is None
+
+        # Paid Tier run populates output_costs across state, run_finished, and read_notes_file
+        bridge.set_api_plan(False)
+        bridge._run_coro(bridge._execute_background_task(_worker_with_usage))
+        paid_finished = [payload for name, payload in emitted if name == "run_finished"][-1]
+        paid_costs = paid_finished["output_costs"]
+        assert isinstance(paid_costs, dict)
+        assert str(notes_file) in paid_costs
+        assert bridge._serialize_config_state()["output_costs"] == paid_costs
+        note_read = bridge.read_notes_file(str(notes_file))
+        assert note_read["estimated_cost"] == paid_costs[str(notes_file)]
+
+        # Switching back to Free Tier clears stale Paid Tier costs
+        bridge.set_api_plan(True)
+        assert bridge._serialize_config_state()["output_costs"] == {}
+        assert bridge.read_notes_file(str(notes_file))["estimated_cost"] is None
     finally:
         bridge.shutdown()

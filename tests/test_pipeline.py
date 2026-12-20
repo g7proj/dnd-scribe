@@ -14,11 +14,16 @@ from src.core.config_manager import ChunkingConfig, PartyMember
 from src.core.exceptions import AudioConversionError, DnDScribeError, RateLimitError
 from src.core.gemini_client import GeminiClient
 from src.core.pipeline import (
+    ChunkCheckpointEntry,
     PipelineStage,
     ProgressEvent,
+    SessionCheckpoint,
     TranscriptionPipeline,
+    _compute_session_fingerprint,
+    discard_checkpoint,
     discover_audio_files,
     get_output_markdown_path,
+    inspect_checkpoint,
 )
 
 
@@ -1032,3 +1037,161 @@ async def test_pipeline_paid_tier_cleans_up_prefetched_file_on_chunk1_error(
     assert summary.failed == 1
     assert chunk2_ready.is_set()
     assert set(deleted_names) == {"files/chunk1", "files/chunk2"}
+
+
+def test_inspect_and_discard_checkpoint_roundtrip_and_corruption(
+    tmp_path: Path,
+    sample_audio_file: Path,
+) -> None:
+    """Checkpoint helpers should summarize valid state, tolerate corruption, and discard."""
+    ckpt_dir = tmp_path / "ckpts"
+    ckpt_dir.mkdir()
+    chunking = ChunkingConfig(enabled=True, chunk_duration_minutes=60, overlap_seconds=60)
+    model = "gemini-4-hydrogen"
+
+    # Missing checkpoint -> None / False
+    assert (
+        inspect_checkpoint(
+            sample_audio_file,
+            model=model,
+            chunking=chunking,
+            output_language="en",
+            checkpoint_dir=ckpt_dir,
+        )
+        is None
+    )
+    assert (
+        discard_checkpoint(
+            sample_audio_file,
+            model=model,
+            chunking=chunking,
+            output_language="en",
+            checkpoint_dir=ckpt_dir,
+        )
+        is False
+    )
+
+    fingerprint = _compute_session_fingerprint(
+        sample_audio_file,
+        model,
+        chunking,
+        "en",
+        trim_silence=False,
+    )
+    ckpt_path = ckpt_dir / f"{fingerprint}.json"
+
+    # Corrupted JSON -> None
+    ckpt_path.write_text("{not valid json", encoding="utf-8")
+    assert (
+        inspect_checkpoint(
+            sample_audio_file,
+            model=model,
+            chunking=chunking,
+            output_language="en",
+            checkpoint_dir=ckpt_dir,
+        )
+        is None
+    )
+
+    # Empty entries -> None
+    empty_ckpt = SessionCheckpoint(
+        fingerprint=fingerprint,
+        source_name=sample_audio_file.name,
+        total_chunks=3,
+        entries={},
+    )
+    ckpt_path.write_text(empty_ckpt.model_dump_json(), encoding="utf-8")
+    assert (
+        inspect_checkpoint(
+            sample_audio_file,
+            model=model,
+            chunking=chunking,
+            output_language="en",
+            checkpoint_dir=ckpt_dir,
+        )
+        is None
+    )
+
+    # Mismatched fingerprint -> None
+    wrong_fp = SessionCheckpoint(
+        fingerprint="deadbeef",
+        source_name=sample_audio_file.name,
+        total_chunks=3,
+        entries={
+            1: ChunkCheckpointEntry(
+                index=1,
+                start_label="00:00:00",
+                end_label="01:00:00",
+                transcript="Hello",
+            )
+        },
+    )
+    ckpt_path.write_text(wrong_fp.model_dump_json(), encoding="utf-8")
+    assert (
+        inspect_checkpoint(
+            sample_audio_file,
+            model=model,
+            chunking=chunking,
+            output_language="en",
+            checkpoint_dir=ckpt_dir,
+        )
+        is None
+    )
+
+    # Valid partial checkpoint with unsorted keys -> sorted completed_indices
+    valid_ckpt = SessionCheckpoint(
+        fingerprint=fingerprint,
+        source_name=sample_audio_file.name,
+        total_chunks=4,
+        entries={
+            3: ChunkCheckpointEntry(
+                index=3,
+                start_label="02:00:00",
+                end_label="03:00:00",
+                transcript="Part 3",
+            ),
+            1: ChunkCheckpointEntry(
+                index=1,
+                start_label="00:00:00",
+                end_label="01:00:00",
+                transcript="Part 1",
+            ),
+        },
+    )
+    ckpt_path.write_text(valid_ckpt.model_dump_json(), encoding="utf-8")
+    status = inspect_checkpoint(
+        sample_audio_file,
+        model=model,
+        chunking=chunking,
+        output_language="en",
+        checkpoint_dir=ckpt_dir,
+    )
+    assert status is not None
+    assert status.fingerprint == fingerprint
+    assert status.source_name == sample_audio_file.name
+    assert status.completed_chunks == 2
+    assert status.total_chunks == 4
+    assert status.completed_indices == [1, 3]
+
+    # Discard deletes file once, then returns False
+    assert (
+        discard_checkpoint(
+            sample_audio_file,
+            model=model,
+            chunking=chunking,
+            output_language="en",
+            checkpoint_dir=ckpt_dir,
+        )
+        is True
+    )
+    assert not ckpt_path.exists()
+    assert (
+        discard_checkpoint(
+            sample_audio_file,
+            model=model,
+            chunking=chunking,
+            output_language="en",
+            checkpoint_dir=ckpt_dir,
+        )
+        is False
+    )

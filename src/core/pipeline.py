@@ -129,6 +129,21 @@ class SessionCheckpoint(BaseModel):
     entries: dict[int, ChunkCheckpointEntry] = Field(default_factory=dict)
 
 
+class CheckpointStatus(BaseModel):
+    """Lightweight summary of a saved chunk checkpoint for UI display."""
+
+    fingerprint: str
+    source_name: str
+    completed_chunks: int
+    total_chunks: int
+    completed_indices: list[int] = Field(default_factory=list)
+
+
+def default_checkpoint_dir() -> Path:
+    """Return the default cache directory used for resumable chunk checkpoints."""
+    return Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "checkpoints"
+
+
 ProgressCallback = Callable[[ProgressEvent], None | Awaitable[None]]
 
 
@@ -219,6 +234,112 @@ def _compute_session_fingerprint(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
+def inspect_checkpoint(
+    audio_path: Path,
+    *,
+    model: str,
+    chunking: ChunkingConfig,
+    output_language: str,
+    trim_silence: bool = False,
+    checkpoint_dir: Path | None = None,
+) -> CheckpointStatus | None:
+    """Inspect whether a valid partial chunk checkpoint exists for ``audio_path``.
+
+    Args:
+        audio_path: Source audio file path.
+        model: Phase 1 Gemini model identifier.
+        chunking: Active chunking configuration.
+        output_language: Active output language setting.
+        trim_silence: Whether silence trimming is enabled.
+        checkpoint_dir: Optional override directory for checkpoint JSON files.
+
+    Returns:
+        ``CheckpointStatus`` when a valid non-empty checkpoint matches, else ``None``.
+    """
+    if not audio_path.is_file() or not model.strip():
+        return None
+    try:
+        fingerprint = _compute_session_fingerprint(
+            audio_path,
+            model,
+            chunking,
+            output_language,
+            trim_silence=trim_silence,
+        )
+    except OSError:
+        return None
+
+    target_dir = checkpoint_dir or default_checkpoint_dir()
+    ckpt_path = target_dir / f"{fingerprint}.json"
+    if not ckpt_path.is_file():
+        return None
+
+    try:
+        loaded = SessionCheckpoint.model_validate_json(ckpt_path.read_text(encoding="utf-8"))
+    except (OSError, ValidationError, ValueError) as exc:
+        logger.warning("Ignoring unreadable checkpoint '%s': %s", ckpt_path, exc)
+        return None
+
+    if loaded.fingerprint != fingerprint or not loaded.entries:
+        return None
+
+    indices = sorted(loaded.entries)
+    return CheckpointStatus(
+        fingerprint=loaded.fingerprint,
+        source_name=loaded.source_name,
+        completed_chunks=len(indices),
+        total_chunks=loaded.total_chunks,
+        completed_indices=indices,
+    )
+
+
+def discard_checkpoint(
+    audio_path: Path,
+    *,
+    model: str,
+    chunking: ChunkingConfig,
+    output_language: str,
+    trim_silence: bool = False,
+    checkpoint_dir: Path | None = None,
+) -> bool:
+    """Delete a saved chunk checkpoint matching ``audio_path`` and current settings.
+
+    Args:
+        audio_path: Source audio file path.
+        model: Phase 1 Gemini model identifier.
+        chunking: Active chunking configuration.
+        output_language: Active output language setting.
+        trim_silence: Whether silence trimming is enabled.
+        checkpoint_dir: Optional override directory for checkpoint JSON files.
+
+    Returns:
+        ``True`` if an existing checkpoint file was deleted, else ``False``.
+    """
+    if not audio_path.is_file() or not model.strip():
+        return False
+    try:
+        fingerprint = _compute_session_fingerprint(
+            audio_path,
+            model,
+            chunking,
+            output_language,
+            trim_silence=trim_silence,
+        )
+    except OSError:
+        return False
+
+    target_dir = checkpoint_dir or default_checkpoint_dir()
+    ckpt_path = target_dir / f"{fingerprint}.json"
+    if not ckpt_path.is_file():
+        return False
+    try:
+        ckpt_path.unlink()
+    except OSError as exc:
+        logger.warning("Failed to delete checkpoint '%s': %s", ckpt_path, exc)
+        return False
+    return True
+
+
 def _write_text_atomically(path: Path, content: str) -> None:
     """Write UTF-8 text atomically via a same-directory temp file and ``os.replace``."""
     tmp_path: Path | None = None
@@ -287,9 +408,7 @@ class TranscriptionPipeline:
         """
         self._gemini_client = gemini_client
         self._audio_converter = audio_converter or AudioConverter()
-        self._checkpoint_dir = checkpoint_dir or (
-            Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "checkpoints"
-        )
+        self._checkpoint_dir = checkpoint_dir or default_checkpoint_dir()
         self._transient_retry_delays: tuple[float, ...] = (
             tuple(transient_retry_delays)
             if transient_retry_delays is not None

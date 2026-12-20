@@ -63,6 +63,8 @@ As soon as you pick a file or folder, the **Pre-Flight Queue & Token Estimate** 
 - Counts of **Pending**, **Skipped**, **Est. Calls**, and **Total Audio** duration
 - Each recording's duration, estimated tokens per request, chunk count (when enabled), and status pill (`Ready`, `Skip (_notes.md)`, or `Split Recommended`)
 - An actionable warning banner with a one-click **Enable Free Tier Mode** button whenever an audio file exceeds `250K` tokens or your selected model's API input limit
+- On **Paid Tier** only, indicative USD cost estimates (`src/core/pricing.py`, pre-flight and post-run via `DesktopBridge`) marked as approximate estimates; cost estimates are strictly hidden on **Free Tier** and are never written into `*_notes.md`
+- Automatic detection of saved partial chunk checkpoints in multi-chunk sessions (`CheckpointStatus`) plus backend support to discard a checkpoint and start fresh (UI cost badges and *Start Fresh* controls are wired in Milestone 6)
 
 ### Batch Overwrite Option
 - In **Batch Folder** mode, files with an existing `<stem>_notes.md` are skipped automatically by default.
