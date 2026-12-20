@@ -108,6 +108,16 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
         assert browse_res["existing_notes_path"] is None
         assert browse_res["preflight"]["pending_files"] == 1
 
+        # Changing API plan with a file selected must return an unwrapped preflight report
+        plan_free = bridge.set_api_plan(True)
+        assert plan_free["ok"] is True
+        assert plan_free["preflight"]["pending_files"] == 1
+        assert "files" in plan_free["preflight"]
+        plan_paid = bridge.set_api_plan(False)
+        assert plan_paid["ok"] is True
+        assert plan_paid["preflight"]["pending_files"] == 1
+        assert "files" in plan_paid["preflight"]
+
         existing_notes = tmp_path / "session_notes.md"
         existing_notes.write_text(
             "## 1. Structured Session Summary\nOld\n\n"

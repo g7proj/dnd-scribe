@@ -1066,6 +1066,9 @@
         return;
       }
       if (res.preflight) {
+        if (state.config) {
+          state.config.preflight = res.preflight;
+        }
         renderPreflight(res.preflight);
       }
     };

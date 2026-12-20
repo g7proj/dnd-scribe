@@ -516,7 +516,11 @@ class DesktopBridge:
             return {"ok": False, "error": exc.user_message}
         self._config = updated
         preflight = self.refresh_preflight() if self._selected_input_path else None
-        return {"ok": True, "is_free_tier": flag, "preflight": preflight}
+        return {
+            "ok": True,
+            "is_free_tier": flag,
+            "preflight": preflight.get("preflight") if preflight else None,
+        }
 
     def set_overwrite_existing(self, overwrite: bool) -> dict[str, Any]:
         """Toggle batch overwrite behavior and immediately refresh the pre-flight queue."""
