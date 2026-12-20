@@ -40,6 +40,7 @@ from src.core.prompts import (
     DEFAULT_SUMMARY_PROMPT,
     clean_chunk_transcript,
     clean_summary_markdown,
+    extract_transcript_from_notes,
     extract_transcript_tail,
     render_chunk_prompt,
     render_summary_prompt,
@@ -211,6 +212,28 @@ def _compute_session_fingerprint(
         ]
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _write_text_atomically(path: Path, content: str) -> None:
+    """Write UTF-8 text atomically via a same-directory temp file and ``os.replace``."""
+    tmp_path: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.stem}_",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(content)
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 def _assemble_session_markdown(
@@ -1039,9 +1062,9 @@ class TranscriptionPipeline:
                 ),
             )
             await asyncio.to_thread(
-                output_path.write_text,
+                _write_text_atomically,
+                output_path,
                 markdown_notes.rstrip() + "\n",
-                "utf-8",
             )
 
             await self._emit(
@@ -1064,6 +1087,138 @@ class TranscriptionPipeline:
                 output_path=output_path,
                 usage=total_usage,
             )
+
+    async def regenerate_summary(
+        self,
+        notes_path: Path,
+        *,
+        model: str,
+        summary_prompt_template: str = DEFAULT_SUMMARY_PROMPT,
+        party_members: Sequence[PartyMember],
+        campaign_glossary: str = "",
+        output_language: str = "auto",
+        thinking_mode: str = "default",
+        max_rate_limit_retries: int = 2,
+        retry_cooldown_seconds: int = 65,
+        on_progress: ProgressCallback | None = None,
+        cancel_event: asyncio.Event | None = None,
+    ) -> FileResult:
+        """Re-run only Phase 2 summary generation on an existing ``*_notes.md`` file.
+
+        Args:
+            notes_path: Path to an existing ``*_notes.md`` Markdown file.
+            model: Gemini model identifier to invoke for text-only summary synthesis.
+            summary_prompt_template: Phase 2 summary prompt template.
+            party_members: Active party roster for prompt rendering.
+            campaign_glossary: Optional canonical NPC/location names.
+            output_language: Desired Markdown output language or ``"auto"``.
+            thinking_mode: Thinking configuration mode for Phase 2.
+            max_rate_limit_retries: Maximum retries on transient 429 rate limits.
+            retry_cooldown_seconds: Base retry delay in seconds for rate limits.
+            on_progress: Optional sync or async progress callback.
+            cancel_event: Optional cancellation event.
+
+        Returns:
+            ``FileResult`` containing the updated ``output_path`` and Phase 2 ``usage``.
+
+        Raises:
+            DnDScribeError: If the file does not exist or lacks a transcript section.
+        """
+        self._ensure_not_cancelled(cancel_event)
+        if not notes_path.is_file():
+            raise DnDScribeError(
+                f"Notes file not found: '{notes_path}'",
+                user_message=f"Could not find notes file '{notes_path.name}'.",
+            )
+
+        raw_notes = await asyncio.to_thread(notes_path.read_text, "utf-8")
+        existing_transcript = extract_transcript_from_notes(raw_notes)
+        if not existing_transcript:
+            raise DnDScribeError(
+                f"Missing diarized transcript section in '{notes_path}'.",
+                user_message=(
+                    "Could not find a non-empty '## 2. Cleaned Diarized Transcript' "
+                    "section in this notes file."
+                ),
+            )
+
+        await self._emit(
+            on_progress,
+            ProgressEvent(
+                stage=PipelineStage.SYNTHESIZING,
+                message=(
+                    f"Regenerating global summary for '{notes_path.name}' "
+                    f"with '{model}' (Phase 2 text-only)..."
+                ),
+                file_path=notes_path,
+                file_index=1,
+                total_files=1,
+                progress=0.45,
+            ),
+        )
+        summary_prompt = render_summary_prompt(
+            summary_prompt_template,
+            party_members,
+            existing_transcript,
+            output_language=output_language,
+            campaign_glossary=campaign_glossary,
+        )
+        summary_result = await self._call_with_retry(
+            lambda: self._gemini_client.generate_text(
+                model=model,
+                prompt=summary_prompt,
+                thinking_mode=thinking_mode,
+            ),
+            max_retries=max_rate_limit_retries,
+            cooldown_seconds=retry_cooldown_seconds,
+            audio_path=notes_path,
+            file_index=1,
+            total_files=1,
+            progress=0.65,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
+        )
+
+        cleaned_summary = clean_summary_markdown(summary_result.text)
+        updated_markdown = _assemble_session_markdown(cleaned_summary, [existing_transcript])
+
+        self._ensure_not_cancelled(cancel_event)
+        await self._emit(
+            on_progress,
+            ProgressEvent(
+                stage=PipelineStage.SAVING,
+                message=f"Atomically updating '{notes_path.name}'...",
+                file_path=notes_path,
+                file_index=1,
+                total_files=1,
+                progress=0.92,
+            ),
+        )
+        await asyncio.to_thread(
+            _write_text_atomically,
+            notes_path,
+            updated_markdown.rstrip() + "\n",
+        )
+        await self._emit(
+            on_progress,
+            ProgressEvent(
+                stage=PipelineStage.COMPLETED,
+                message=(
+                    f"Regenerated summary in '{notes_path.name}' "
+                    f"| Phase 2 tokens: {summary_result.usage.format_summary()}"
+                ),
+                file_path=notes_path,
+                file_index=1,
+                total_files=1,
+                progress=1.0,
+                usage=summary_result.usage,
+            ),
+        )
+        return FileResult(
+            source_path=notes_path,
+            output_path=notes_path,
+            usage=summary_result.usage,
+        )
 
     async def run(
         self,

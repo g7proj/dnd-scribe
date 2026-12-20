@@ -428,6 +428,9 @@
     els.browseBtn.disabled = running;
     els.modeFileBtn.disabled = running;
     els.modeFolderBtn.disabled = running;
+    if (els.regenerateSummaryBtn) {
+      els.regenerateSummaryBtn.disabled = running;
+    }
     if (!running) {
       els.cooldownBanner.classList.add("hidden");
     }
@@ -805,6 +808,10 @@
         renderInputModeUI(state.config.input_mode);
         renderPreflight(res.preflight || null);
       }
+      if (res.existing_notes_path) {
+        state.completedOutputs = [res.existing_notes_path];
+        await loadNotesPreview(res.existing_notes_path);
+      }
     };
     els.browseTrigger.addEventListener("click", (e) => {
       if (e.target !== els.browseBtn) triggerBrowse();
@@ -887,6 +894,21 @@
       e.preventDefault();
       e.stopPropagation();
       els.logStream.innerHTML = "";
+    });
+
+    els.regenerateSummaryBtn.addEventListener("click", async () => {
+      if (!state.activePreviewPath) return;
+      setRunningUI(true);
+      updateStepper("synthesizing");
+      const res = await window.pywebview.api.regenerate_summary(
+        state.activePreviewPath,
+        state.members
+      );
+      if (!res.ok) {
+        setRunningUI(false);
+        showToast(res.error || "Unable to regenerate summary.", true);
+        if (res.navigate) switchView(res.navigate);
+      }
     });
 
     els.copyNotesBtn.addEventListener("click", async () => {
@@ -1155,6 +1177,7 @@
       ["openFileBtn", "open-file-btn"],
       ["openFolderBtn", "open-folder-btn"],
       ["previewTabs", "preview-tabs"],
+      ["regenerateSummaryBtn", "regenerate-summary-btn"],
       ["markdownPreview", "markdown-preview"],
       ["addMemberBtn", "add-member-btn"],
       ["presetSelect", "preset-select"],

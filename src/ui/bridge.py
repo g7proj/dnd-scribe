@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, TypeVar
@@ -29,9 +29,12 @@ from src.core.exceptions import AuthenticationError, DnDScribeError, RateLimitEr
 from src.core.gemini_client import GeminiClient, ModelInfo, filter_transcription_models
 from src.core.os_utils import open_path_in_default_app, reveal_in_file_manager
 from src.core.pipeline import (
+    BatchSummary,
     PipelineStage,
+    ProgressCallback,
     ProgressEvent,
     TranscriptionPipeline,
+    get_output_markdown_path,
 )
 from src.core.preflight import PreflightReport, inspect_input_target
 from src.core.prompts import DEFAULT_CHUNK_PROMPT, DEFAULT_SUMMARY_PROMPT
@@ -625,10 +628,17 @@ class DesktopBridge:
             pass
 
         preflight_res = self.refresh_preflight()
+        existing_notes_path: str | None = None
+        if normalized == "file":
+            candidate = get_output_markdown_path(chosen)
+            if candidate.is_file():
+                existing_notes_path = str(candidate)
+
         return {
             "ok": preflight_res.get("ok", True),
             "cancelled": False,
             "selected_input_path": str(chosen),
+            "existing_notes_path": existing_notes_path,
             "preflight": preflight_res.get("preflight"),
             "error": preflight_res.get("error"),
         }
@@ -716,10 +726,48 @@ class DesktopBridge:
             )
         return {"ok": True}
 
-    async def _run_pipeline_async(
+    def regenerate_summary(
         self,
-        target_path: Path,
-        members: list[PartyMember],
+        notes_path_str: str,
+        raw_members: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Re-run only Phase 2 summary generation on an existing ``*_notes.md`` file."""
+        if self._is_running:
+            return {"ok": False, "error": "A transcription run is already in progress."}
+        if not self._config.api_key:
+            return {
+                "ok": False,
+                "error": "Please enter and save your Gemini API key in Settings first.",
+                "navigate": "settings",
+            }
+        target_model = self._config.summary_model or self._config.selected_model
+        if not target_model:
+            return {
+                "ok": False,
+                "error": "Please select a Gemini model in Settings before starting.",
+                "navigate": "settings",
+            }
+
+        notes_path = Path(notes_path_str)
+        if not notes_path.is_file():
+            return {"ok": False, "error": f"Notes file not found: {notes_path.name}"}
+
+        members = (
+            _coerce_members(raw_members)
+            if raw_members is not None
+            else self._config_manager.get_active_members(self._config)
+        )
+        self._cancel_event = asyncio.Event()
+        self._is_running = True
+        asyncio.run_coroutine_threadsafe(
+            self._run_regenerate_summary_async(notes_path, members),
+            self._loop,
+        )
+        return {"ok": True}
+
+    async def _execute_background_task(
+        self,
+        worker: Callable[[TranscriptionPipeline, ProgressCallback], Awaitable[BatchSummary]],
     ) -> None:
         def on_progress(event: ProgressEvent) -> None:
             self._emit_js("progress", event.model_dump(mode="json"))
@@ -730,24 +778,7 @@ class DesktopBridge:
                 gemini_client=client,
                 audio_converter=self._audio_converter,
             )
-            glossary = self._config_manager.get_active_glossary(self._config)
-            summary = await pipeline.run(
-                target_path,
-                model=self._config.selected_model,
-                summary_model=self._config.summary_model or None,
-                chunk_prompt_template=self._config.chunk_prompt,
-                summary_prompt_template=self._config.summary_prompt,
-                party_members=members,
-                campaign_glossary=glossary,
-                output_language=self._config.output_language,
-                skip_existing_in_batch=not self._config.overwrite_existing,
-                chunking=self._config.chunking_config,
-                phase1_thinking_mode=self._config.phase1_thinking_mode,
-                phase2_thinking_mode=self._config.phase2_thinking_mode,
-                trim_silence=self._config.trim_silence,
-                on_progress=on_progress,
-                cancel_event=self._cancel_event,
-            )
+            summary = await worker(pipeline, on_progress)
             self._completed_outputs = [
                 str(r.output_path)
                 for r in summary.results
@@ -795,6 +826,66 @@ class DesktopBridge:
                     "is_running": False,
                 },
             )
+
+    async def _run_pipeline_async(
+        self,
+        target_path: Path,
+        members: list[PartyMember],
+    ) -> None:
+        glossary = self._config_manager.get_active_glossary(self._config)
+        await self._execute_background_task(
+            lambda pipeline, on_progress: pipeline.run(
+                target_path,
+                model=self._config.selected_model,
+                summary_model=self._config.summary_model or None,
+                chunk_prompt_template=self._config.chunk_prompt,
+                summary_prompt_template=self._config.summary_prompt,
+                party_members=members,
+                campaign_glossary=glossary,
+                output_language=self._config.output_language,
+                skip_existing_in_batch=not self._config.overwrite_existing,
+                chunking=self._config.chunking_config,
+                phase1_thinking_mode=self._config.phase1_thinking_mode,
+                phase2_thinking_mode=self._config.phase2_thinking_mode,
+                trim_silence=self._config.trim_silence,
+                on_progress=on_progress,
+                cancel_event=self._cancel_event,
+            )
+        )
+
+    async def _run_regenerate_summary_async(
+        self,
+        notes_path: Path,
+        members: list[PartyMember],
+    ) -> None:
+        glossary = self._config_manager.get_active_glossary(self._config)
+        target_model = self._config.summary_model or self._config.selected_model
+        chunking = self._config.chunking_config
+
+        async def _worker(
+            pipeline: TranscriptionPipeline,
+            on_progress: ProgressCallback,
+        ) -> BatchSummary:
+            result = await pipeline.regenerate_summary(
+                notes_path,
+                model=target_model,
+                summary_prompt_template=self._config.summary_prompt,
+                party_members=members,
+                campaign_glossary=glossary,
+                output_language=self._config.output_language,
+                thinking_mode=self._config.phase2_thinking_mode,
+                max_rate_limit_retries=chunking.max_rate_limit_retries,
+                retry_cooldown_seconds=chunking.request_delay_seconds,
+                on_progress=on_progress,
+                cancel_event=self._cancel_event,
+            )
+            return BatchSummary(
+                processed=1,
+                results=[result],
+                usage=result.usage,
+            )
+
+        await self._execute_background_task(_worker)
 
     def read_notes_file(self, path_str: str) -> dict[str, Any]:
         """Read UTF-8 Markdown content from a generated ``*_notes.md`` file."""

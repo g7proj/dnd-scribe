@@ -8,6 +8,7 @@ from src.core.prompts import (
     DEFAULT_SUMMARY_PROMPT,
     clean_chunk_transcript,
     clean_summary_markdown,
+    extract_transcript_from_notes,
     extract_transcript_tail,
     format_party_info,
     render_chunk_prompt,
@@ -165,3 +166,19 @@ def test_campaign_glossary_injection_and_empty_omission(
     )
     assert "Campaign Glossary / Canonical Names" in custom_summary
     assert "Osgel" in custom_summary
+
+
+def test_extract_transcript_from_notes() -> None:
+    """extract_transcript_from_notes should return intact body or empty if missing."""
+    notes = (
+        "## 1. Structured Session Summary\n- Old summary.\n\n"
+        "## 2. Cleaned Diarized Transcript\n\n"
+        "**[Denis / Resner]:** Exact line 1.\n"
+        "**[Zac / Speranza]:** Exact line 2.\n"
+    )
+    extracted = extract_transcript_from_notes(notes)
+    assert extracted == (
+        "**[Denis / Resner]:** Exact line 1.\n"
+        "**[Zac / Speranza]:** Exact line 2."
+    )
+    assert extract_transcript_from_notes("## 1. Summary Only\nNo transcript.") == ""

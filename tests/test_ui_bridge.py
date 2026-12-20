@@ -104,7 +104,18 @@ def test_bridge_mode_switch_clears_selected_path_and_persists_roster(
 
         browse_res = bridge.browse_input("file")
         assert browse_res["selected_input_path"] == str(audio_file)
+        assert browse_res["existing_notes_path"] is None
         assert browse_res["preflight"]["pending_files"] == 1
+
+        existing_notes = tmp_path / "session_notes.md"
+        existing_notes.write_text(
+            "## 1. Structured Session Summary\nOld\n\n"
+            "## 2. Cleaned Diarized Transcript\n**[Denis / Resner]:** Hi!",
+            encoding="utf-8",
+        )
+        browse_existing = bridge.browse_input("file")
+        assert browse_existing["existing_notes_path"] == str(existing_notes)
+        assert bridge.regenerate_summary(str(tmp_path / "missing_notes.md"))["ok"] is False
 
         # Switching to folder mode must clear stale file selection
         mode_res = bridge.set_input_mode("folder")

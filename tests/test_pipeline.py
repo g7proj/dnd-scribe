@@ -11,7 +11,7 @@ import pytest
 
 from src.core.audio_converter import AudioChunk, AudioConverter
 from src.core.config_manager import ChunkingConfig, PartyMember
-from src.core.exceptions import AudioConversionError, RateLimitError
+from src.core.exceptions import AudioConversionError, DnDScribeError, RateLimitError
 from src.core.gemini_client import GeminiClient
 from src.core.pipeline import (
     PipelineStage,
@@ -734,3 +734,65 @@ async def test_pipeline_uses_separate_phase2_summary_model(
 
     assert summary.processed == 1
     assert called_models == ["gemini-4-hydrogen", "gemini-4-neon"]
+
+
+async def test_pipeline_regenerate_summary_preserves_transcript_and_skips_audio(
+    tmp_path: Path,
+    sample_members: list[PartyMember],
+    mock_genai_client: MagicMock,
+) -> None:
+    """regenerate_summary must run text-only Phase 2 and preserve transcript verbatim."""
+    notes_path = tmp_path / "session_01_notes.md"
+    original_transcript = (
+        "**[Gianluca - DM]:** The gate opens.\n\n"
+        "**[Denis / Resner]:** I step inside."
+    )
+    notes_path.write_text(
+        f"## 1. Structured Session Summary\n- Old summary.\n\n"
+        f"## 2. Cleaned Diarized Transcript\n\n{original_transcript}\n",
+        encoding="utf-8",
+    )
+
+    converter = MagicMock(spec=AudioConverter)
+    mock_genai_client.models.generate_content.return_value = SimpleNamespace(
+        text="## 1. Structured Session Summary\n- Updated rich summary.",
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=300,
+            candidates_token_count=90,
+            thoughts_token_count=40,
+            total_token_count=430,
+        ),
+    )
+    gemini = GeminiClient(
+        "test-key-123",
+        client_factory=lambda _: mock_genai_client,
+        poll_interval_seconds=0.01,
+    )
+    pipeline = TranscriptionPipeline(gemini_client=gemini, audio_converter=converter)
+
+    result = await pipeline.regenerate_summary(
+        notes_path,
+        model="gemini-4-neon",
+        party_members=sample_members,
+        campaign_glossary="Waterdeep",
+        thinking_mode="high",
+    )
+
+    assert result.output_path == notes_path
+    assert result.usage.total_tokens == 430
+    converter.convert_to_mono_mp3.assert_not_called()
+    mock_genai_client.files.upload.assert_not_called()
+    updated = notes_path.read_text(encoding="utf-8")
+    assert "Updated rich summary." in updated
+    assert "Old summary." not in updated
+    assert original_transcript in updated
+
+    bad_notes = tmp_path / "bad_notes.md"
+    bad_notes.write_text("## 1. Structured Session Summary\nOnly summary.", encoding="utf-8")
+    with pytest.raises(DnDScribeError, match="Missing diarized transcript") as exc_info:
+        await pipeline.regenerate_summary(
+            bad_notes,
+            model="gemini-4-neon",
+            party_members=sample_members,
+        )
+    assert "Cleaned Diarized Transcript" in exc_info.value.user_message

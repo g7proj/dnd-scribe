@@ -408,3 +408,19 @@ def clean_summary_markdown(summary_text: str) -> str:
     if not cleaned.lstrip().startswith("## "):
         return f"## 1. Structured Session Summary\n\n{cleaned}"
     return cleaned
+
+
+def extract_transcript_from_notes(markdown_text: str) -> str:
+    """Extract the intact transcript body following the diarized transcript heading.
+
+    Args:
+        markdown_text: Existing session notes Markdown document.
+
+    Returns:
+        Transcript text after the ``Cleaned Diarized Transcript`` heading, or an empty
+        string when no matching section is found.
+    """
+    match = _TRANSCRIPT_HEADING_PATTERN.search(markdown_text)
+    if not match:
+        return ""
+    return markdown_text[match.end() :].strip()
