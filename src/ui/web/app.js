@@ -1611,6 +1611,8 @@
     renderInputModeUI(state.config.input_mode || "file");
     renderPreflight(state.config.preflight);
     els.runStageBadge.textContent = getLocalizedStageLabel(state.lastStage);
+    els.toggleKeyVisBtn.textContent =
+      els.apiKeyInput.type === "text" ? t("settings.hideKey") : t("settings.showKey");
     setNotesFullscreen(els.notesPreviewCard.classList.contains("is-fullscreen"));
     if (state.activePreviewPath) {
       const usageText = formatUsageBadge(state.outputUsage?.[state.activePreviewPath]);
@@ -1690,6 +1692,9 @@
       (e) => {
         if (state.isRunning) return;
         e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = "copy";
+        }
       },
       { capture: true }
     );
@@ -2292,7 +2297,7 @@
       ["quickfixFindInput", "quickfix-find-input"],
       ["quickfixReplaceInput", "quickfix-replace-input"],
       ["quickfixCaseCheck", "quickfix-case-check"],
-      ["quickfixWholeWordCheck", "quickfix-whole-word-check"],
+      ["quickfixWholeWordCheck", "quickfix-word-check"],
       ["quickfixMatchCount", "quickfix-match-count"],
       ["quickfixApplyBtn", "quickfix-apply-btn"],
       ["markdownPreview", "markdown-preview"],
@@ -2346,22 +2351,40 @@
     });
 
     window.dndScribe = { onEvent: handleBackendEvent };
-    bindEvents();
+    try {
+      bindEvents();
 
-    const cfg = await window.pywebview.api.get_initial_state();
-    if (window.dndI18n && typeof window.dndI18n.load === "function") {
-      await window.dndI18n.load(cfg.ui_language || "en");
-    }
-    applyStateToUI(cfg);
-    if (cfg.load_error) {
-      showModal(t("errors.configError"), cfg.load_error);
-    }
-    appendLog(t("pipeline.readyLog"), "info");
+      const cfg = await window.pywebview.api.get_initial_state();
+      if (window.dndI18n && typeof window.dndI18n.load === "function") {
+        await window.dndI18n.load(cfg.ui_language || "en");
+      }
+      applyStateToUI(cfg);
+      if (cfg.load_error) {
+        showModal(t("errors.configError"), cfg.load_error);
+      }
+      appendLog(t("pipeline.readyLog"), "info");
 
-    if (cfg.api_key) {
-      await refreshModels(cfg.api_key);
+      if (cfg.api_key) {
+        await refreshModels(cfg.api_key);
+      }
+    } catch (err) {
+      console.error("DnD Scribe initApp failed:", err);
+      if (els.errorModal && els.modalTitle && els.modalMessage) {
+        showModal(t("common.error"), String(err?.message || err));
+      }
     }
   }
 
-  window.addEventListener("pywebviewready", initApp);
+  let appBooted = false;
+  function bootApp() {
+    if (appBooted) return;
+    appBooted = true;
+    initApp();
+  }
+
+  if (window.pywebview && window.pywebview.api) {
+    bootApp();
+  } else {
+    window.addEventListener("pywebviewready", bootApp, { once: true });
+  }
 })();

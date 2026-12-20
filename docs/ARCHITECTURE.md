@@ -70,7 +70,8 @@ dnd-scribe/
 │   ├── test_preflight.py
 │   ├── test_pricing.py
 │   ├── test_prompts.py
-│   └── test_ui_bridge.py
+│   ├── test_ui_bridge.py
+│   └── test_web_assets.py         # Static DOM/i18n/DesktopBridge binding checks
 ├── .gitignore
 ├── CONTRIBUTING.md
 ├── GEMINI.md
