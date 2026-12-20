@@ -1,6 +1,6 @@
 # DnD Scribe — User Guide
 
-> Step-by-step guide to configuring DnD Scribe, inspecting sessions with Pre-Flight checks, transcribing recordings, and building a campaign knowledge base in Google NotebookLM.
+> Step-by-step guide to configuring DnD Scribe, inspecting sessions with Pre-Flight checks, transcribing recordings, and reviewing or exporting clean Markdown session notes.
 
 ---
 
@@ -11,7 +11,7 @@
 3. [Configuring the Party Roster & Campaign Presets](#3-configuring-the-party-roster--campaign-presets)
 4. [Single-File vs. Batch Folder Workflow](#4-single-file-vs-batch-folder-workflow)
 5. [Free Tier Chunking, Output Language & Custom Prompt](#5-free-tier-chunking-output-language--custom-prompt)
-6. [Previewing Notes & Importing into NotebookLM](#6-previewing-notes--importing-into-notebooklm)
+6. [Previewing, Editing & Exporting Session Notes](#6-previewing-editing--exporting-session-notes)
 7. [Troubleshooting](#7-troubleshooting)
 
 ---
@@ -69,7 +69,7 @@ As soon as you pick a file or folder, the **Pre-Flight Queue & Token Estimate** 
 - Enable **Overwrite existing `*_notes.md` files in batch folder** if you want to regenerate notes (for example, after switching models or Output Language).
 
 ### Real-Time Execution
-Click **Start Transcription** to run the non-blocking pipeline. Track progress across the 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), cooldown countdown banner (when chunking), and collapsible **Activity Log** (where per-chunk, Phase 2, and session-total token counts are logged and log lines can be selected with the mouse or copied with **Copy**). A compact token summary badge also appears in the **Generated Session Notes** header while keeping the `*_notes.md` file itself clean for NotebookLM. When a recording already has a generated `*_notes.md` file, selecting it loads the notes preview automatically and lets you click **Regenerate Summary** to re-run only Phase 2 (for instance after editing the summary prompt, glossary, Output Language, or Phase 2 model) without re-uploading audio. You can also switch between **Light** and **Dark** appearance themes from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
+Click **Start Transcription** to run the non-blocking pipeline. Track progress across the 5-step stepper (**Convert** -> **Split** -> **Upload** -> **Transcribe** -> **Save**), cooldown countdown banner (when chunking), and collapsible **Activity Log** (where per-chunk, Phase 2, and session-total token counts are logged and log lines can be selected with the mouse or copied with **Copy**). A compact token summary badge also appears in the **Generated Session Notes** header while keeping the saved `*_notes.md` file clean and portable. When a recording already has a generated `*_notes.md` file, selecting it loads the notes preview automatically and lets you click **Regenerate Summary** to re-run only Phase 2 (for instance after editing the summary prompt, glossary, Output Language, or Phase 2 model) without re-uploading audio. You can also switch between **Light** and **Dark** appearance themes from the bottom of the left sidebar. Click **Cancel Run** at any time to abort safely while cleaning up remote and temporary files.
 
 ---
 
@@ -107,20 +107,15 @@ In **Settings**, you can independently tune models and reasoning for each phase:
 
 ---
 
-## 6. Previewing Notes & Importing into NotebookLM
+## 6. Previewing, Editing & Exporting Session Notes
 
 Once transcription finishes, the **Generated Session Notes** card displays your Markdown notes directly in the app (with tab switching for batch runs) plus quick actions:
-- **Copy Markdown** — Copies the entire file to your clipboard so you can paste straight into NotebookLM.
+- **Regenerate Summary** — Re-runs only the text-only Phase 2 summary call without re-uploading audio.
+- **Copy Markdown** — Copies the entire file to your clipboard so you can paste it wherever you manage campaign notes.
 - **Open File** — Opens `<stem>_notes.md` in your default Markdown editor.
 - **Open Folder** — Reveals `<stem>_notes.md` in Windows Explorer or macOS Finder.
 
-### Importing into Google NotebookLM
-1. Open [Google NotebookLM](https://notebooklm.google.com/) and create a notebook for your campaign.
-2. Click **Add sources** -> **Upload** (or **Copied text**) and add your generated `*_notes.md` files.
-3. Ask cross-session questions such as:
-   - *"Which NPCs have mentioned the Obsidian Key across all sessions?"*
-   - *"Summarize every debt or promise the party made in the last three sessions."*
-   - *"Track all loot and magic items currently carried by Resner."*
+The generated `<stem>_notes.md` file is standard, portable Markdown containing only your structured summary and cleaned diarized transcript (free of token telemetry or app metadata), so it works smoothly with any note-taking app, wiki, chat tool, or knowledge base.
 
 ---
 

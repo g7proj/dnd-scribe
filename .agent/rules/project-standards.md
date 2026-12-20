@@ -7,7 +7,7 @@ description: Mandatory architecture, coding, security, and documentation standar
 
 All agents working in this workspace MUST obey these rules without exception:
 
-1. **English Only**: Write all code, identifiers, UI strings, log outputs, Google-style docstrings, inline comments, commit messages, and documentation strictly in clear, idiomatic English.
+1. **English Codebase & UI Localization**: Write all code, identifiers, technical logs, Google-style docstrings, inline comments, commit messages, documentation, and the default UI locale (`src/ui/web/locales/en.json`) strictly in clear, idiomatic English. Translated offline UI locale bundles under `src/ui/web/locales/` (e.g., `it.json`) are permitted.
 2. **Modular Core/UI Separation**:
    - Keep all business logic, `platformdirs` config persistence, `imageio-ffmpeg` audio conversion/splitting, `google-genai` API calls, pre-flight estimation, OS file launchers, and async orchestration in `src/core/`.
    - Keep `pywebview` window creation, the JS-Python `DesktopBridge`, and offline HTML/CSS/JS assets in `src/ui/`.

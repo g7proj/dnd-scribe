@@ -915,7 +915,7 @@
       if (!state.activePreviewMarkdown) return;
       try {
         await navigator.clipboard.writeText(state.activePreviewMarkdown);
-        showToast("Markdown copied to clipboard (ready for NotebookLM).");
+        showToast("Markdown copied to clipboard.");
       } catch {
         showToast("Clipboard access unavailable.", true);
       }

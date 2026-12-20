@@ -56,7 +56,7 @@ horizontal rules (`---`) at the beginning or end of your response.
 
 DEFAULT_SUMMARY_PROMPT: str = """\
 Analyze the complete Dungeons & Dragons (TTRPG) session transcript below and produce a \
-clean, well-structured Markdown summary ready for importing into NotebookLM.
+clean, well-structured Markdown session summary.
 
 Table Participants:
 {party_info}

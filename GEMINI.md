@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**DnD Scribe** is an open-source, cross-platform (Windows and macOS) desktop application built with Python and **pywebview** (native WebView2/WebKit shell + offline HTML/CSS/JS UI). It automates the transcription, speaker diarization, and structured summarization of long Dungeons & Dragons (and general TTRPG) session recordings using the Google Gemini API and a bundled `ffmpeg` binary (`imageio-ffmpeg`), producing clean Markdown (`*_notes.md`) files ready for **NotebookLM**.
+**DnD Scribe** is an open-source, cross-platform (Windows and macOS) desktop application built with Python and **pywebview** (native WebView2/WebKit shell + offline HTML/CSS/JS UI). It automates the transcription, speaker diarization, and structured summarization of long Dungeons & Dragons (and general TTRPG) session recordings using the Google Gemini API and a bundled `ffmpeg` binary (`imageio-ffmpeg`), producing clean, portable Markdown (`*_notes.md`) session notes.
 
 ---
 
@@ -10,9 +10,10 @@
 
 Every AI agent operating in this repository MUST strictly adhere to the following four rules:
 
-### 1. Strict English-Only Standard
-- All source code, symbol names, UI labels, tooltips, log messages, error messages, Google-style docstrings, inline comments, commit messages, and documentation files MUST be written in clear, idiomatic **English**.
-- Note: End users may supply audio recordings or select an **Output Language** (including *Auto*), or customize their own system prompt in any language, but the codebase, default prompt template, and repository documentation are strictly English.
+### 1. English Codebase & UI Localization Policy
+- All source code, symbol names, technical logs, error messages, Google-style docstrings, inline comments, commit messages, repository documentation, and the default UI locale (`src/ui/web/locales/en.json`) MUST be written in clear, idiomatic **English**.
+- Translated offline UI locale bundles under `src/ui/web/locales/` (for example, `it.json`) are permitted.
+- Note: End users may also supply audio recordings or select an **Output Language** (including *Auto*), or customize their own system prompt in any language.
 
 ### 2. Strict Separation Between `src/core/` and `src/ui/`
 - **`src/core/`** owns all business logic and external integrations: configuration management (`platformdirs` + Pydantic), default/chunk/synthesis prompt templates, audio transcoding & silence-aligned splitting (`imageio-ffmpeg`), Gemini API client (`google-genai`), pre-flight token/context estimation, OS file/folder helpers, and the async batch/single-file processing pipeline.
@@ -41,7 +42,7 @@ dnd-scribe/
 │       └── project-standards.md   # Always-on Antigravity workspace rules
 ├── docs/
 │   ├── ARCHITECTURE.md            # Technical architecture, pipeline, and schemas
-│   └── USAGE.md                   # End-user guide & NotebookLM workflow
+│   └── USAGE.md                   # End-user guide & session workflow
 ├── src/
 │   ├── __init__.py
 │   ├── main.py                    # Desktop application entrypoint

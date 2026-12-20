@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dnd-scribe"
 version = "0.1.0"
-description = "Cross-platform desktop app that transcribes, diarizes, and summarizes TTRPG sessions using Google Gemini for NotebookLM."
+description = "Cross-platform desktop app that transcribes, diarizes, and summarizes TTRPG sessions using Google Gemini."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
     { name = "DnD Scribe Contributors" },
 ]
-keywords = ["pywebview", "gemini", "dnd", "ttrpg", "transcription", "diarization", "notebooklm"]
+keywords = ["pywebview", "gemini", "dnd", "ttrpg", "transcription", "diarization"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: End Users/Desktop",
@@ -48,7 +48,7 @@ dnd-scribe = "src.main:main"
 include = ["src*"]
 
 [tool.setuptools.package-data]
-"src.ui" = ["web/*"]
+"src.ui" = ["web/*", "web/locales/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

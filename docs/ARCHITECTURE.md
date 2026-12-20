@@ -29,7 +29,7 @@ dnd-scribe/
 │       └── project-standards.md   # Workspace AI enforcement rules
 ├── docs/
 │   ├── ARCHITECTURE.md            # Technical architecture (this document)
-│   └── USAGE.md                   # End-user guide & NotebookLM instructions
+│   └── USAGE.md                   # End-user guide & session workflow
 ├── src/
 │   ├── __init__.py
 │   ├── main.py                    # Desktop entrypoint launching pywebview
@@ -168,5 +168,5 @@ All `src/core/` modules and `src/ui/bridge.py` are covered by `pytest` unit test
 ## 7. Packaging & Cross-Platform Distribution
 
 - **Runtime Entrypoint:** `src/main.py` configures logging and calls `run_desktop_app()` in `src/ui/app.py`, which binds `DesktopBridge` to a `pywebview` window (`http_server=True`) serving `src/ui/web/index.html`.
-- **PyInstaller Packaging:** Package `src/ui/web/` assets (`--add-data`) and `--collect-all imageio_ffmpeg` on the target OS to produce standalone Windows (`.exe`) and macOS (`.app`) binaries.
+- **PyInstaller Packaging:** Package `src/ui/web/` assets (`--add-data`, which also bundles `src/ui/web/locales/` when present) and `--collect-all imageio_ffmpeg` on the target OS to produce standalone Windows (`.exe`) and macOS (`.app`) binaries.
 - **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening cleanly, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.

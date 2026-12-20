@@ -1,6 +1,6 @@
 # DnD Scribe
 
-> Automated transcription, speaker diarization, and structured Markdown session notes for Dungeons & Dragons and tabletop RPGs—powered by Google Gemini and designed for NotebookLM.
+> Automated transcription, speaker diarization, and structured Markdown session notes for Dungeons & Dragons and tabletop RPGs—powered by Google Gemini.
 
 <!--
 ![DnD Scribe Main Window](docs/images/main-window-placeholder.png)
@@ -14,7 +14,7 @@
 
 ## Overview
 
-**DnD Scribe** is an open-source, cross-platform desktop application (Windows and macOS) built with **Python** and **pywebview** (native WebView2/WebKit window with an offline minimalist UI supporting Light and Dark themes). It takes long tabletop RPG audio recordings, optimizes them locally into lightweight mono MP3 files using a bundled `ffmpeg` binary, uploads them to the Google Gemini Files API, and generates clean, diarized, NotebookLM-ready Markdown (`*_notes.md`) summaries tailored to your party roster.
+**DnD Scribe** is an open-source, cross-platform desktop application (Windows and macOS) built with **Python** and **pywebview** (native WebView2/WebKit window with an offline minimalist UI supporting Light and Dark themes). It takes long tabletop RPG audio recordings, optimizes them locally into lightweight mono MP3 files using a bundled `ffmpeg` binary, uploads them to the Google Gemini Files API, and generates clean, diarized, portable Markdown (`*_notes.md`) summaries tailored to your party roster.
 
 ---
 
@@ -28,7 +28,7 @@
 - **Zero-Dependency Embedded Audio Conversion & Optional Silence Trimming:** Uses `imageio-ffmpeg` (bundled `ffmpeg`) to convert any supported audio into mono 64 kbps MP3 inside a temporary directory before upload—no system `ffmpeg` installation required. Includes an optional conservative `silenceremove` pass (`> 2.5s` pauses with `0.75s` speech margins) to reduce audio input token costs.
 - **Simplified Party Roster, Campaign Glossary & Presets:** Manage your table's players, characters, Dungeon Master flag, and optional **Campaign Glossary / Canonical Names** (recurrent NPCs, deities, locations) with auto-saved working edits and named campaign presets to prevent phonetic drift across chunks.
 - **2-Phase Pipeline, Thinking Budget, API Plan, Pipelining & Chunking:** Runs a dedicated 2-phase workflow (Phase 1: **Chunk Diarization Prompt** with `phase1_thinking_mode="low"` by default to balance clean diarization and low reasoning token costs, with optional `"off"` and `"default"` modes; Phase 2: **Final Summary Prompt** with configurable reasoning on the merged transcript for one unified `## 1. Structured Session Summary` + one continuous `## 2. Cleaned Diarized Transcript`). **60-minute** silence-aligned chunking (`60s` overlap) stays enabled by default on both **Free Tier** (`65s` safety cooldown) and **Paid Tier** (`0s` back-to-back execution plus background upload/polling pipelining for the next chunk with full overlap continuity) to prevent compression and hallucinations on long sessions. Both prompts support `{party_info}`, `{output_language}`, and `{campaign_glossary}` placeholders.
-- **Live Stepper, Token Telemetry, Summary Re-Run & Light/Dark Themes:** Watch the 5-step pipeline stepper and selectable, one-click copyable **Activity Log** (including per-chunk, Phase 2, and session-total Gemini `usage_metadata` token breakdowns) in real time, switch between **Light** and **Dark** themes from the sidebar, and preview generated `*_notes.md` files in-app (kept free of token metadata for NotebookLM) with **Regenerate Summary** (text-only Phase 2 re-run without re-uploading audio), **Copy Markdown**, **Open File**, and **Open Folder** actions.
+- **Live Stepper, Token Telemetry, Summary Re-Run & Light/Dark Themes:** Watch the 5-step pipeline stepper and selectable, one-click copyable **Activity Log** (including per-chunk, Phase 2, and session-total Gemini `usage_metadata` token breakdowns) in real time, switch between **Light** and **Dark** themes from the sidebar, and preview generated `*_notes.md` files in-app (keeping the saved `*_notes.md` file free of token metadata) with **Regenerate Summary** (text-only Phase 2 re-run without re-uploading audio), **Copy Markdown**, **Open File**, and **Open Folder** actions.
 
 ---
 
@@ -95,7 +95,7 @@ python -m src.main
 
 ## Building Standalone Executables
 
-DnD Scribe can be packaged into standalone Windows (`.exe`) and macOS (`.app`) bundles with **PyInstaller**, bundling `src/ui/web/` assets and `imageio-ffmpeg`.
+DnD Scribe can be packaged into standalone Windows (`.exe`) and macOS (`.app`) bundles with **PyInstaller**, bundling `src/ui/web/` assets (including `src/ui/web/locales/` when present) and `imageio-ffmpeg`.
 
 ### Windows (`.exe`)
 
@@ -139,7 +139,7 @@ mypy src
 
 ## Documentation
 
-- **[User Guide](docs/USAGE.md):** Step-by-step instructions for API setup, party configuration, batch processing, and importing notes into NotebookLM.
+- **[User Guide](docs/USAGE.md):** Step-by-step instructions for API setup, party configuration, batch processing, and reviewing or exporting generated Markdown notes.
 - **[Architecture Guide](docs/ARCHITECTURE.md):** Module layout, async pipeline diagram, Gemini integration notes, and configuration schemas.
 - **[Contributing Guide](CONTRIBUTING.md):** Guidelines for bug reports, feature branches, code standards, and pull requests.
 
