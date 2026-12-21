@@ -8,7 +8,7 @@ Thank you for your interest in contributing to **DnD Scribe**! This guide covers
 
 1. **Fork & clone** the repository:
    ```bash
-   git clone https://github.com/<your-org>/dnd-scribe.git
+   git clone https://github.com/g7proj/dnd-scribe.git
    cd dnd-scribe
    ```
 

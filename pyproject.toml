@@ -41,6 +41,11 @@ dev = [
     "mypy>=1.13.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/g7proj/dnd-scribe"
+Repository = "https://github.com/g7proj/dnd-scribe"
+Issues = "https://github.com/g7proj/dnd-scribe/issues"
+
 [project.scripts]
 dnd-scribe = "src.main:main"
 

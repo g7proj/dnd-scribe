@@ -2,14 +2,6 @@
 
 > Automated transcription, speaker diarization, and structured Markdown session notes for Dungeons & Dragons and tabletop RPGs—powered by Google Gemini.
 
-<!--
-![DnD Scribe Main Window](docs/images/main-window-placeholder.png)
-![DnD Scribe Advanced Settings](docs/images/settings-drawer-placeholder.png)
--->
-
-> [!NOTE]
-> Screenshots will be added to `docs/images/` once the UI implementation is finalized.
-
 ---
 
 ## Overview
@@ -56,7 +48,7 @@
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/<your-org>/dnd-scribe.git
+git clone https://github.com/g7proj/dnd-scribe.git
 cd dnd-scribe
 ```
 
