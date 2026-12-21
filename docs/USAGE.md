@@ -145,6 +145,7 @@ The generated `<stem>_notes.md` file is standard, portable Markdown containing o
 
 | Issue | Possible Cause | Resolution |
 | :--- | :--- | :--- |
+| **Windows `Python.Runtime.Loader.Initialize` Error** | Downloaded `.zip` files carry Windows Mark of the Web (`Zone.Identifier`) and a strict policy blocked `Python.Runtime.dll`. | Ensure `DnD Scribe.exe.config` stays alongside `DnD Scribe.exe`. If the error persists, right-click the `.zip` -> **Properties** -> check **Unblock** before extracting, or run `Get-ChildItem -Recurse \| Unblock-File` in PowerShell inside the extracted folder. |
 | **Authentication Error** | Invalid, expired, or empty `GEMINI_API_KEY`. | Re-enter a valid key from Google AI Studio in **Settings** (it auto-saves automatically) and press **Enter** or click **Load Models**. |
 | **Quota / Rate Limit (`429`)** | Gemini API rate limit or daily quota exceeded. | Enable **Split long audio into chunks (Free Tier mode)** in Settings (`60 min` / `60s` overlap / `65s` cooldown). If a daily RPD quota is hit mid-session, re-run the same file later to resume from the saved checkpoint. |
 | **Model Overloaded (`503 UNAVAILABLE`)** | Temporary high-demand spike on the selected Gemini model. | DnD Scribe automatically retries transient `503` / `5xx` errors with backoff (`10s`, `25s`, `45s`). If all retries fail during peak demand, wait a minute or switch to another Gemini 4+ model in **Settings**. |

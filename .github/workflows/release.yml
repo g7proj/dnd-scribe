@@ -88,6 +88,7 @@ jobs:
         run: |
           $requiredPaths = @(
             "dist/DnD Scribe/DnD Scribe.exe",
+            "dist/DnD Scribe/DnD Scribe.exe.config",
             "dist/DnD Scribe/_internal/src/ui/web/index.html",
             "dist/DnD Scribe/_internal/src/ui/assets/icon.ico"
           )
@@ -169,7 +170,7 @@ jobs:
 
             ### First-Launch Security Notes (Unsigned Open-Source Builds)
             Because these community builds are not signed with paid Apple/Microsoft certificates, your OS may show a warning on first launch:
-            - **Windows SmartScreen:** Click **More info** -> **Run anyway**.
+            - **Windows SmartScreen:** Click **More info** -> **Run anyway**. *(If a locked-down system still blocks DLLs with a `Python.Runtime.Loader.Initialize` error, right-click the `.zip` -> **Properties** -> check **Unblock** before extracting.)*
             - **macOS Gatekeeper:** Right-click `DnD Scribe.app` -> **Open**, or run:
               ```bash
               xattr -cr "DnD Scribe.app"
