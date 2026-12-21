@@ -226,3 +226,35 @@ async def test_split_mp3_into_chunks_single_and_multi(
     assert chunks[2].start_seconds == pytest.approx(7122.0)  # 60s overlap
     assert chunks[2].end_seconds == pytest.approx(7800.0)
     assert len(slice_commands) == 3
+
+
+async def test_run_ffmpeg_sets_create_no_window_on_windows_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_run_ffmpeg must pass CREATE_NO_WINDOW on Windows and omit it on POSIX/macOS."""
+    monkeypatch.setattr("imageio_ffmpeg.get_ffmpeg_exe", lambda: "/mock/bin/ffmpeg")
+
+    captured_kwargs: list[dict[str, object]] = []
+
+    async def fake_exec(*args: str, **kwargs: object) -> MagicMock:
+        captured_kwargs.append(dict(kwargs))
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.communicate = AsyncMock(return_value=(b"", b""))
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    converter = AudioConverter()
+
+    monkeypatch.setattr("src.core.audio_converter.sys.platform", "win32")
+    monkeypatch.setattr(
+        "src.core.audio_converter.subprocess.CREATE_NO_WINDOW",
+        0x08000000,
+        raising=False,
+    )
+    await converter._run_ffmpeg(["-version"])
+    assert captured_kwargs[-1].get("creationflags") == 0x08000000
+
+    monkeypatch.setattr("src.core.audio_converter.sys.platform", "darwin")
+    await converter._run_ffmpeg(["-version"])
+    assert "creationflags" not in captured_kwargs[-1]

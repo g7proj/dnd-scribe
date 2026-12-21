@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import imageio_ffmpeg
 from pydantic import BaseModel
@@ -137,6 +140,13 @@ def choose_best_cut_point(
     return best_midpoint
 
 
+def _windows_creationflags() -> int:
+    """Return ``CREATE_NO_WINDOW`` on Windows to prevent console flashes in GUI builds."""
+    if sys.platform.startswith("win"):
+        return int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return 0
+
+
 class AudioConverter:
     """Converts session recordings to mono 64 kbps MP3 and slices long audio cleanly."""
 
@@ -170,11 +180,18 @@ class AudioConverter:
     async def _run_ffmpeg(self, args: Sequence[str]) -> tuple[int, str]:
         """Execute ``ffmpeg`` asynchronously with cancellation-safe termination."""
         ffmpeg_exe = self.get_ffmpeg_executable()
+        exec_kwargs: dict[str, Any] = {
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.PIPE,
+        }
+        creationflags = _windows_creationflags()
+        if creationflags != 0:
+            exec_kwargs["creationflags"] = creationflags
+
         process = await asyncio.create_subprocess_exec(
             ffmpeg_exe,
             *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            **exec_kwargs,
         )
 
         try:

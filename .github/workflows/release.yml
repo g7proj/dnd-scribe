@@ -1,0 +1,176 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify tests, lint, types, and version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package and dev dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Run unit tests
+        run: pytest -v
+
+      - name: Run Ruff lint checks
+        run: ruff check .
+
+      - name: Run strict mypy type checks
+        run: mypy src
+
+      - name: Resolve and validate release version
+        id: meta
+        run: |
+          PKG_VERSION=$(python -c "import src; print(src.__version__)")
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "${TAG_VERSION}" != "${PKG_VERSION}" ]]; then
+              echo "Version mismatch: tag '${GITHUB_REF_NAME}' vs src.__version__ '${PKG_VERSION}'" >&2
+              exit 1
+            fi
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=v${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+          - name: macos-arm64
+            os: macos-14
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install runtime dependencies and PyInstaller
+        run: python -m pip install --upgrade pip && pip install . "pyinstaller>=6.10.0"
+
+      - name: Build portable bundle with PyInstaller
+        run: pyinstaller --noconfirm --clean dnd-scribe.spec
+
+      - name: Smoke check and archive Windows x64 portable bundle
+        if: matrix.name == 'windows-x64'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          $requiredPaths = @(
+            "dist/DnD Scribe/DnD Scribe.exe",
+            "dist/DnD Scribe/_internal/src/ui/web/index.html",
+            "dist/DnD Scribe/_internal/src/ui/assets/icon.ico"
+          )
+          foreach ($path in $requiredPaths) {
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "Missing expected Windows build artifact: $path"
+            }
+          }
+          $ffmpegBins = Get-ChildItem -Path "dist/DnD Scribe/_internal/imageio_ffmpeg/binaries" -Filter "ffmpeg*.exe" -ErrorAction SilentlyContinue
+          if (-not $ffmpegBins) {
+            throw "Missing bundled ffmpeg binary inside Windows build."
+          }
+          New-Item -ItemType Directory -Force -Path "release" | Out-Null
+          $zipPath = "release/DnD-Scribe-$env:VERSION-windows-x64.zip"
+          Compress-Archive -Path "dist/DnD Scribe" -DestinationPath $zipPath -CompressionLevel Optimal
+          Write-Host "Created $zipPath"
+
+      - name: Smoke check, ad-hoc sign, and archive macOS arm64 portable bundle
+        if: matrix.name == 'macos-arm64'
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          APP_DIR="dist/DnD Scribe.app"
+          test -f "${APP_DIR}/Contents/MacOS/DnD Scribe"
+          find "${APP_DIR}" -path "*/src/ui/web/index.html" | grep -q .
+          find "${APP_DIR}" -path "*/src/ui/assets/icon.icns" | grep -q .
+          find "${APP_DIR}" -path "*/imageio_ffmpeg/binaries/ffmpeg*" | grep -q .
+
+          codesign --force --deep --sign - "${APP_DIR}"
+
+          mkdir -p release
+          ZIP_PATH="release/DnD-Scribe-${VERSION}-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "${ZIP_PATH}"
+          echo "Created ${ZIP_PATH}"
+
+      - name: Upload portable archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dnd-scribe-${{ matrix.name }}
+          path: release/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Create draft GitHub Release
+    needs: [verify, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd release
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            release/*.zip
+            release/SHA256SUMS.txt
+          body: |
+            ## DnD Scribe ${{ needs.verify.outputs.version }} (Portable Desktop Releases)
+
+            ### Downloads
+            - **Windows (x64, portable):** `DnD-Scribe-${{ needs.verify.outputs.version }}-windows-x64.zip` — Extract the archive and run `DnD Scribe\DnD Scribe.exe`.
+            - **macOS (Apple Silicon / arm64, portable):** `DnD-Scribe-${{ needs.verify.outputs.version }}-macos-arm64.zip` — Extract the archive and move `DnD Scribe.app` to `Applications` (or run it directly).
+            - **Linux:** Run from source via `pip install -r requirements.txt && python -m src.main`.
+
+            No system `ffmpeg` installation is required (`imageio-ffmpeg` is bundled automatically). Verify archive integrity with `SHA256SUMS.txt`.
+
+            ### First-Launch Security Notes (Unsigned Open-Source Builds)
+            Because these community builds are not signed with paid Apple/Microsoft certificates, your OS may show a warning on first launch:
+            - **Windows SmartScreen:** Click **More info** -> **Run anyway**.
+            - **macOS Gatekeeper:** Right-click `DnD Scribe.app` -> **Open**, or run:
+              ```bash
+              xattr -cr "DnD Scribe.app"
+              ```

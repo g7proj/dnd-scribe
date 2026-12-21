@@ -24,6 +24,10 @@ DnD Scribe enforces strict architectural boundaries to ensure maintainability, t
 
 ```text
 dnd-scribe/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                 # Cross-platform pytest, ruff, and mypy CI
+│       └── release.yml            # Tagged portable builds (Windows x64 & macOS arm64)
 ├── .agent/
 │   └── rules/
 │       └── project-standards.md   # Workspace AI enforcement rules
@@ -47,8 +51,12 @@ dnd-scribe/
 │   │   └── prompts.py             # Prompts, {party_info} & {output_language} injection
 │   └── ui/
 │       ├── __init__.py
-│       ├── app.py                 # pywebview window creation & lifecycle wiring
+│       ├── app.py                 # pywebview window creation, frozen paths, & app icon
 │       ├── bridge.py              # Thread-safe Python <-> JS DesktopBridge
+│       ├── assets/                # Cross-platform desktop app icons
+│       │   ├── icon.icns          # macOS app bundle icon
+│       │   ├── icon.ico           # Windows multi-resolution executable icon
+│       │   └── icon.png           # 512x512 transparent master PNG icon
 │       └── web/
 │           ├── index.html         # Single-page Emerald Grimoire UI markup (data-i18n)
 │           ├── styles.css         # Offline Dark Obsidian Emerald & Crisp Paper Light themes
@@ -67,6 +75,7 @@ dnd-scribe/
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py                # Shared fixtures & mocks
+│   ├── test_app_packaging.py      # Frozen path, icon selection, & header checks
 │   ├── test_audio_converter.py
 │   ├── test_config_manager.py
 │   ├── test_gemini_client.py
@@ -80,7 +89,9 @@ dnd-scribe/
 │   ├── test_ui_bridge.py
 │   └── test_web_assets.py         # Static DOM/i18n/DesktopBridge binding checks
 ├── .gitignore
+├── CHANGELOG.md
 ├── CONTRIBUTING.md
+├── dnd-scribe.spec                # Reproducible PyInstaller portable build spec
 ├── GEMINI.md
 ├── LICENSE
 ├── pyproject.toml
@@ -187,8 +198,8 @@ All `src/core/` modules and `src/ui/bridge.py` are covered by `pytest` unit test
 
 ## 7. Packaging & Cross-Platform Distribution
 
-- **Runtime Entrypoint:** `src/main.py` configures logging and calls `run_desktop_app()` in `src/ui/app.py`, which binds `DesktopBridge` to a `pywebview` window (`http_server=True`, dark background `#111113`) serving `src/ui/web/index.html` and attaches native document-level drag-and-drop listeners via `attach_drag_and_drop()` (`webview.dom.DOMEventHandler`, guarded safely when `window.dom` is unavailable). The frontend registers capture-phase `window` drag listeners so the dropzone visual glow works cleanly despite `stop_propagation=True`.
+- **Runtime Entrypoint & Frozen Resource Resolution:** `src/main.py` configures logging and calls `run_desktop_app()` in `src/ui/app.py`, which resolves bundled assets via `resolve_resource_root()`, `resolve_web_dir()`, and `resolve_app_icon_path()` (reading under `Path(sys._MEIPASS) / "src" / "ui"` in PyInstaller frozen builds, enforcing `.ico` on Windows for WinForms `System.Drawing.Icon`, and preferring `.icns` on macOS). It binds `DesktopBridge` to a `pywebview` window (`http_server=True`, dark background `#111113`), passes the resolved `icon` path to `webview.start()`, and attaches native document-level drag-and-drop listeners via `attach_drag_and_drop()` (`webview.dom.DOMEventHandler`, guarded safely when `window.dom` is unavailable). The frontend registers capture-phase `window` drag listeners so the dropzone visual glow works cleanly despite `stop_propagation=True`.
 - **Offline Bilingual i18n & "Emerald Grimoire" UI:** `src/ui/web/i18n.js` loads `locales/en.json` (always kept as fallback) and `locales/it.json` relative to `index.html`, exposing `window.dndI18n` for instant runtime translation without reloads while keeping the technical **Activity Log** strictly in English. `styles.css` declares `@font-face` rules for the locally bundled OFL variable `.woff2` fonts (**Fraunces**, **Inter**, and **JetBrains Mono**) under `src/ui/web/fonts/` and defines offline Dark Obsidian Emerald and Crisp Paper Light palettes, dropzone loading spinner, **9-color non-repeating speaker tags** (emerald DM + 8 sequential player slots pre-seeded from the active roster), fullscreen Notes Reader styling, and responsive layouts. `app.js` implements guided onboarding, `Basic | Advanced` auto-save Settings (mirroring the Phase 1 model selector in both tabs, serialized saves always passing `skip_model_refresh: true` and skipping redundant preflight audio probes when only API key or prompts change), extended XSS-safe Markdown rendering (`ul`, `ol`, `blockquote`, pipe `table`), Unicode-aware Quick Fix Find & Replace, offline glossary chips, elapsed timer, and Web Audio completion chime.
 - **Thread-Safe Unified Input Selection, Live Refresh & Safe External Links:** `DesktopBridge.select_input_path()` guards `_input_mode`, `_selected_input_path`, and `_last_preflight` with a `threading.RLock()` for concurrent DOM event callbacks, rejects input changes while a run is active (`error_code="run_in_progress"`), validates path existence and audio extensions (`path_not_found`, `unsupported_format`), auto-detects `"file"` vs. `"folder"` mode, emits `"input_loading"` before probing duration, refreshes pre-flight asynchronously via `_refresh_preflight_async()`, and optionally emits `"input_selected"` or `"input_error"` JS events. `_execute_background_task()` also awaits `_refresh_preflight_async()` before emitting `run_finished` / `run_error` so interrupted runs surface Checkpoint Resume / Start Fresh banners immediately. `browse_input()` delegates selected dialog paths to `select_input_path()`, `clear_input()` safely resets selection when idle, and `open_external_url()` delegates strictly validated `http`/`https` links to `src/core/os_utils.py`.
-- **PyInstaller Packaging:** Package `src/ui/web/` assets (`--add-data`, which bundles `index.html`, `styles.css`, `i18n.js`, `app.js`, `fonts/*`, and `locales/*.json`) and `--collect-all imageio_ffmpeg` on the target OS to produce standalone Windows (`.exe`) and macOS (`.app`) binaries. `pyproject.toml` likewise includes `"src.ui" = ["web/*", "web/locales/*", "web/fonts/*"]`.
+- **PyInstaller Packaging & GitHub Actions CI/CD:** `dnd-scribe.spec` builds portable `--onedir --windowed` bundles (`DnD Scribe.exe` on Windows, `DnD Scribe.app` on macOS) bundling `src/ui/web/`, `src/ui/assets/`, `certifi`, `imageio_ffmpeg`, and platform-specific `pywebview` backends (`pythonnet`/`winforms`/`edgechromium` on Windows; `cocoa`/`pyobjc` on macOS). On Windows, `AudioConverter._run_ffmpeg()` passes `subprocess.CREATE_NO_WINDOW` (omitted on POSIX/macOS) so background `ffmpeg` runs never flash console windows in GUI builds. `pyproject.toml` includes `"src.ui" = ["web/*", "web/locales/*", "web/fonts/*", "assets/*"]`. `.github/workflows/ci.yml` runs `pytest`, `ruff`, and `mypy src` on Ubuntu, Windows, and macOS (`3.10` and `3.12`), while `.github/workflows/release.yml` validates tag versions against `src.__version__`, builds and smoke-checks Windows x64 and macOS arm64 portable `.zip` archives (`Compress-Archive` / `codesign --deep --sign -` + `ditto`), generates `SHA256SUMS.txt`, and publishes a draft GitHub Release.
 - **Cross-Platform Considerations:** Paths use `pathlib.Path` exclusively, `src/core/os_utils.py` handles Windows/macOS/Linux file opening, validated `open_external_url()`, and fail-safe desktop notifications (`send_desktop_notification()`, passing text via environment variables or `argv` with zero third-party dependencies), `src/core/notes_tools.py` provides Markdown section splitting (`split_notes_sections()`), literal atomic Find & Replace (`replace_in_notes_file()`), and offline entity extraction (`extract_glossary_suggestions()` / `merge_glossary_terms()`), `QUALITY_PRESETS` defines `"balanced"`, `"free_tier"`, and `"max_quality"` profiles in `src/core/config_manager.py`, and the UI uses native WebView2 (Windows) and WebKit (macOS) with zero external CDN dependencies.

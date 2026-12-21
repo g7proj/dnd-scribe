@@ -43,6 +43,23 @@
 
 ---
 
+## Download Portable Releases
+
+Prebuilt portable desktop bundles are published on the [GitHub Releases](https://github.com/g7proj/dnd-scribe/releases) page (no Python or `ffmpeg` installation required):
+
+- **Windows (x64, portable):** Download `DnD-Scribe-vX.Y.Z-windows-x64.zip`, extract it, and run `DnD Scribe\DnD Scribe.exe`.
+- **macOS (Apple Silicon / arm64, portable):** Download `DnD-Scribe-vX.Y.Z-macos-arm64.zip`, extract it, and move `DnD Scribe.app` to `Applications` (or run it directly).
+- **Linux:** Run from source using the steps below.
+
+> [!NOTE]
+> Portable releases are unsigned open-source community builds. On first launch:
+> - **Windows SmartScreen:** Click **More info** -> **Run anyway**.
+> - **macOS Gatekeeper:** Right-click `DnD Scribe.app` -> **Open**, or run `xattr -cr "DnD Scribe.app"`.
+>
+> You can verify downloaded archive integrity against the `SHA256SUMS.txt` file attached to each release.
+
+---
+
 ## Installation & Running from Source
 
 ### 1. Clone the Repository
@@ -88,30 +105,22 @@ python -m src.main
 
 ## Building Standalone Executables
 
-DnD Scribe can be packaged into standalone Windows (`.exe`) and macOS (`.app`) bundles with **PyInstaller**, bundling `src/ui/web/` assets (including `src/ui/web/fonts/`, `src/ui/web/locales/`, and `i18n.js`) and `imageio-ffmpeg`.
+DnD Scribe uses a versioned PyInstaller spec file ([dnd-scribe.spec](dnd-scribe.spec)) that produces portable `--onedir --windowed` bundles containing `src/ui/web/` assets (`fonts/`, `locales/`, `i18n.js`), custom platform icons (`src/ui/assets/`), `certifi` certificates, and `imageio-ffmpeg`.
 
-### Windows (`.exe`)
+### Windows (`.exe`) and macOS (`.app`)
 
-```powershell
-pip install pyinstaller
-pyinstaller --noconfirm --windowed --name "DnD Scribe" `
-  --add-data "src/ui/web;src/ui/web" `
-  --collect-all imageio_ffmpeg `
-  src/main.py
-```
-
-### macOS (`.app`)
+Run on the target operating system inside your activated virtual environment:
 
 ```bash
 pip install pyinstaller
-pyinstaller --noconfirm --windowed --name "DnD Scribe" \
-  --add-data "src/ui/web:src/ui/web" \
-  --collect-all imageio_ffmpeg \
-  src/main.py
+pyinstaller --noconfirm --clean dnd-scribe.spec
 ```
 
+- **Windows output:** `dist/DnD Scribe/DnD Scribe.exe`
+- **macOS output:** `dist/DnD Scribe.app` (configured with `CFBundleShortVersionString` matching `src/__init__.py`)
+
 > [!TIP]
-> Ensure you run packaging commands on the target OS (Windows for `.exe`, macOS for `.app`) inside your activated virtual environment. See [Architecture Guide — Packaging](docs/ARCHITECTURE.md#7-packaging--cross-platform-distribution) for details.
+> Tagged releases (`v*`) automatically build, smoke-check, archive, checksum, and upload both **Windows x64** and **macOS arm64** portable `.zip` bundles as a draft GitHub Release via [`.github/workflows/release.yml`](.github/workflows/release.yml). See [Architecture Guide — Packaging](docs/ARCHITECTURE.md#7-packaging--cross-platform-distribution) for details.
 
 ---
 

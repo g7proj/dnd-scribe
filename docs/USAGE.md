@@ -16,6 +16,11 @@
 
 ---
 
+> [!TIP]
+> **Portable Releases:** Download the latest `DnD-Scribe-vX.Y.Z-windows-x64.zip` or `DnD-Scribe-vX.Y.Z-macos-arm64.zip` from [GitHub Releases](https://github.com/g7proj/dnd-scribe/releases), extract it, and launch `DnD Scribe.exe` (Windows) or `DnD Scribe.app` (macOS). Because these builds are unsigned, click **More info** -> **Run anyway** on Windows SmartScreen, or Right-click -> **Open** (or `xattr -cr "DnD Scribe.app"`) on macOS Gatekeeper on first launch.
+
+---
+
 ## 1. Obtaining & Configuring a Gemini API Key
 
 1. Sign in to [Google AI Studio](https://aistudio.google.com/) with your Google account.
@@ -140,7 +145,7 @@ The generated `<stem>_notes.md` file is standard, portable Markdown containing o
 
 | Issue | Possible Cause | Resolution |
 | :--- | :--- | :--- |
-| **Authentication Error** | Invalid, expired, or empty `GEMINI_API_KEY`. | Re-enter a valid key from Google AI Studio in **Settings** and click **Save Settings**. |
+| **Authentication Error** | Invalid, expired, or empty `GEMINI_API_KEY`. | Re-enter a valid key from Google AI Studio in **Settings** (it auto-saves automatically) and press **Enter** or click **Load Models**. |
 | **Quota / Rate Limit (`429`)** | Gemini API rate limit or daily quota exceeded. | Enable **Split long audio into chunks (Free Tier mode)** in Settings (`60 min` / `60s` overlap / `65s` cooldown). If a daily RPD quota is hit mid-session, re-run the same file later to resume from the saved checkpoint. |
 | **Model Overloaded (`503 UNAVAILABLE`)** | Temporary high-demand spike on the selected Gemini model. | DnD Scribe automatically retries transient `503` / `5xx` errors with backoff (`10s`, `25s`, `45s`). If all retries fail during peak demand, wait a minute or switch to another Gemini 4+ model in **Settings**. |
 | **Empty Response / `RECITATION` or `SAFETY` Block** | Published copyrighted podcast triggering `finish_reason=RECITATION`, a safety block, or a model returning empty text with `thinking_budget=0`. | DnD Scribe automatically falls back across thinking modes (`budget=0` -> `MINIMAL` -> `LOW` -> default) on non-policy empty responses and logs the exact `finish_reason`, `block_reason`, and token counts. `RECITATION` typically affects published podcasts (e.g., *The Adventure Zone*) rather than private recordings. |

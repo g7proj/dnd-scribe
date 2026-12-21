@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,57 @@ from webview.dom import DOMEventHandler
 from src.ui.bridge import DesktopBridge
 
 logger = logging.getLogger(__name__)
-WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+def resolve_resource_root() -> Path:
+    """Resolve the UI resource root directory for source and frozen builds.
+
+    When packaged with PyInstaller, bundled assets live under
+    ``Path(sys._MEIPASS) / "src" / "ui"``. In source checkouts they live next
+    to this module.
+
+    Returns:
+        Absolute or resolved path containing ``web/`` and ``assets/``.
+    """
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if isinstance(meipass, str) and meipass:
+            return Path(meipass) / "src" / "ui"
+    return Path(__file__).resolve().parent
+
+
+def resolve_web_dir() -> Path:
+    """Return the path to the offline static web UI directory."""
+    return resolve_resource_root() / "web"
+
+
+def resolve_app_icon_path(platform: str | None = None) -> Path | None:
+    """Locate the platform-appropriate desktop application icon if present.
+
+    Args:
+        platform: Optional OS platform string (defaults to ``sys.platform``).
+
+    Returns:
+        Path to an existing icon file suitable for the target platform, or
+        ``None`` if no matching icon file is available.
+    """
+    plat = platform if platform is not None else sys.platform
+    assets_dir = resolve_resource_root() / "assets"
+    if plat.startswith("win"):
+        # WinForms System.Drawing.Icon only supports .ico files.
+        candidates: tuple[Path, ...] = (assets_dir / "icon.ico",)
+    elif plat == "darwin":
+        candidates = (assets_dir / "icon.icns", assets_dir / "icon.png")
+    else:
+        candidates = (assets_dir / "icon.png",)
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+WEB_DIR = resolve_web_dir()
 
 
 def _extract_dropped_path(event: Any) -> str | None:
@@ -78,10 +129,12 @@ def attach_drag_and_drop(window: webview.Window, bridge: DesktopBridge) -> None:
 
 def run_desktop_app() -> None:
     """Create and launch the native pywebview desktop window for DnD Scribe."""
-    index_path = WEB_DIR / "index.html"
+    web_dir = resolve_web_dir()
+    index_path = web_dir / "index.html"
     if not index_path.is_file():
         raise FileNotFoundError(f"Web UI entrypoint missing: '{index_path}'")
 
+    icon_path = resolve_app_icon_path()
     bridge = DesktopBridge()
     window = webview.create_window(
         title="DnD Scribe",
@@ -101,6 +154,9 @@ def run_desktop_app() -> None:
     attach_drag_and_drop(window, bridge)
     window.events.closed += bridge.shutdown
     try:
-        webview.start(http_server=True)
+        webview.start(
+            http_server=True,
+            icon=str(icon_path) if icon_path is not None else None,
+        )
     finally:
         bridge.shutdown()
