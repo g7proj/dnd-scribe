@@ -54,6 +54,17 @@ Thank you for your interest in contributing to **DnD Scribe**! This guide covers
 
 ---
 
+## Branching & Pull Request Workflow
+
+`main` is protected and requires passing CI checks via Pull Requests:
+
+1. **Branch off `main`:** Create a focused branch using a Conventional prefix (`feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `refactor/<slug>`, `test/<slug>`, `ci/<slug>`, or `chore/<slug>`). Never commit, push, or force-push directly to `main`.
+2. **Use Conventional Commits:** Write clear, concise English commit messages (e.g., `feat: add campaign glossary export`, `fix: handle empty audio path`).
+3. **Verify locally & open a PR:** Run the checklist below, push your branch, and open a Pull Request targeting `main` with a concise summary and verification results.
+4. **Wait for CI:** Merge only after the GitHub Actions CI checks pass across `ubuntu-latest`, `windows-latest`, and `macos-15` (use *Squash and merge* or *Rebase and merge* to keep history clean).
+
+---
+
 ## Pull Request Checklist
 
 Before opening a pull request, ensure all checks pass locally:

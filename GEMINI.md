@@ -8,7 +8,7 @@
 
 ## Mandatory Rules for AI Coding Assistants
 
-Every AI agent operating in this repository MUST strictly adhere to the following four rules:
+Every AI agent operating in this repository MUST strictly adhere to the following five rules:
 
 ### 1. English Codebase & UI Localization Policy
 - All source code, symbol names, technical logs, error messages, Google-style docstrings, inline comments, commit messages, repository documentation, and the default UI locale (`src/ui/web/locales/en.json`) MUST be written in clear, idiomatic **English**.
@@ -30,6 +30,14 @@ Every AI agent operating in this repository MUST strictly adhere to the followin
 ### 4. Mandatory Documentation Synchronization
 - **Always update `README.md`, `docs/USAGE.md`, and `docs/ARCHITECTURE.md`** whenever features, configuration schemas, dependencies, CLI/build instructions, or project files are added, modified, or removed.
 - Documentation updates are part of the definition of done for every task—never defer them.
+
+### 5. Git Branching & Pull Request Workflow (Protected `main`)
+- **Never commit, push, or force-push directly to `main`**, and never rewrite history on `main`.
+- Always create a dedicated branch off an up-to-date `main` using a descriptive prefix (`feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `refactor/<slug>`, `test/<slug>`, `ci/<slug>`, or `chore/<slug>`).
+- Keep each branch and Pull Request focused on a single cohesive change and write concise English **Conventional Commit** messages (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`).
+- Run `pytest -v`, `ruff check .`, and `mypy src` locally before pushing; then push the branch and open a Pull Request targeting `main` with a clear English summary and verification results, waiting for required GitHub Actions CI checks (`ubuntu-latest`, `windows-latest`, `macos-15`) to pass before merging.
+- Never bypass branch protection unless explicitly instructed by the maintainer.
+- Create release tags (`vX.Y.Z`) only from verified commits on `main` with synchronized version metadata (`pyproject.toml`, `src/__init__.py`, `CHANGELOG.md`), and never overwrite already published release tags.
 
 ---
 
