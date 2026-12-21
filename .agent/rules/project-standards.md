@@ -24,3 +24,9 @@ All agents working in this workspace MUST obey these rules without exception:
    - Always update `README.md`, `docs/USAGE.md`, and `docs/ARCHITECTURE.md` whenever features, configuration schemas, dependencies, build steps, or project files are added, modified, or removed.
 7. **Repository Hygiene**:
    - Never commit API keys, `.env` files, local config files, or large session recordings in `audio/`.
+8. **Git Branching & Pull Request Workflow**:
+   - Never commit or push directly to `main`, and never force-push or rewrite history on `main`.
+   - Always create a dedicated branch off an up-to-date `main` using a descriptive Conventional prefix (`feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `refactor/<slug>`, `test/<slug>`, `ci/<slug>`, or `chore/<slug>`).
+   - Keep commits focused and write concise English **Conventional Commits** (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`).
+   - Run `pytest -v`, `ruff check .`, and `mypy src` locally before pushing; then push the branch and open a Pull Request targeting `main` so all required GitHub Actions CI checks pass before merging. Never bypass branch protection unless explicitly directed by the maintainer.
+   - Only create release tags (`vX.Y.Z`) from verified commits on `main` whose version matches `src/__init__.py` (`__version__`) and `pyproject.toml`, and never overwrite an already published release tag.
