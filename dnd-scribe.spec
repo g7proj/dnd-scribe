@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -44,7 +45,12 @@ hiddenimports = list(webview_hiddenimports) + [
 ]
 
 if sys.platform.startswith("win"):
-    hiddenimports += [
+    pn_datas, pn_binaries, pn_hiddenimports = collect_all("pythonnet")
+    cl_datas, cl_binaries, cl_hiddenimports = collect_all("clr_loader")
+    datas += pn_datas + cl_datas
+    binaries += pn_binaries + cl_binaries
+    hiddenimports += pn_hiddenimports + cl_hiddenimports + [
+        "clr",
         "clr_loader",
         "pythonnet",
         "webview.platforms.winforms",
@@ -122,6 +128,12 @@ coll = COLLECT(
     upx_exclude=[],
     name="DnD Scribe",
 )
+
+if sys.platform.startswith("win"):
+    shutil.copy2(
+        ROOT_DIR / "packaging" / "DnD Scribe.exe.config",
+        Path(DISTPATH) / "DnD Scribe" / "DnD Scribe.exe.config",  # type: ignore[name-defined]
+    )
 
 if sys.platform == "darwin":
     app = BUNDLE(

@@ -53,7 +53,7 @@ Prebuilt portable desktop bundles are published on the [GitHub Releases](https:/
 
 > [!NOTE]
 > Portable releases are unsigned open-source community builds. On first launch:
-> - **Windows SmartScreen:** Click **More info** -> **Run anyway**.
+> - **Windows SmartScreen:** Click **More info** -> **Run anyway**. *(Portable builds include `DnD Scribe.exe.config` to allow loading `.NET` assemblies from downloaded `.zip` archives; if a locked-down system still reports `Python.Runtime.Loader.Initialize`, right-click the `.zip` -> **Properties** -> check **Unblock** before extracting.)*
 > - **macOS Gatekeeper:** Right-click `DnD Scribe.app` -> **Open**, or run `xattr -cr "DnD Scribe.app"`.
 >
 > You can verify downloaded archive integrity against the `SHA256SUMS.txt` file attached to each release.
@@ -116,7 +116,7 @@ pip install pyinstaller
 pyinstaller --noconfirm --clean dnd-scribe.spec
 ```
 
-- **Windows output:** `dist/DnD Scribe/DnD Scribe.exe`
+- **Windows output:** `dist/DnD Scribe/DnD Scribe.exe` (plus `DnD Scribe.exe.config` with `loadFromRemoteSources enabled="true"` so `.NET Framework` / `pythonnet` can load cleanly from downloaded `.zip` archives without manual unblocking)
 - **macOS output:** `dist/DnD Scribe.app` (configured with `CFBundleShortVersionString` matching `src/__init__.py`)
 
 > [!TIP]

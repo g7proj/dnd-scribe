@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import os
 import struct
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
+from src.main import configure_windows_clr_runtime
 from src.ui.app import resolve_app_icon_path, resolve_resource_root, resolve_web_dir
 
-ASSETS_DIR = Path(__file__).resolve().parent.parent / "src" / "ui" / "assets"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+ASSETS_DIR = ROOT_DIR / "src" / "ui" / "assets"
+EXE_CONFIG_PATH = ROOT_DIR / "packaging" / "DnD Scribe.exe.config"
 
 
 def test_resolve_resource_root_and_web_dir_in_source_mode(
@@ -87,3 +92,52 @@ def test_bundled_app_icons_exist_and_have_valid_headers() -> None:
     declared_size = struct.unpack(">I", icns_bytes[4:8])[0]
     assert declared_size == len(icns_bytes)
     assert len(icns_bytes) > 10 * 1024
+
+
+def test_windows_exe_config_enables_load_from_remote_sources() -> None:
+    """Bundled Windows .exe.config must enable loadFromRemoteSources."""
+    assert EXE_CONFIG_PATH.is_file(), f"Missing Windows exe.config: {EXE_CONFIG_PATH}"
+    tree = ET.parse(EXE_CONFIG_PATH)
+    root = tree.getroot()
+    assert root.tag == "configuration"
+    runtime_el = root.find("runtime")
+    assert runtime_el is not None
+    load_el = runtime_el.find("loadFromRemoteSources")
+    assert load_el is not None
+    assert load_el.attrib.get("enabled") == "true"
+
+
+def test_configure_windows_clr_runtime_behavior(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Set PYTHONNET_NETFX_CONFIG_FILE only in frozen Windows builds."""
+    fake_exe = tmp_path / "DnD Scribe.exe"
+    fake_exe.write_bytes(b"EXE")
+    fake_cfg = tmp_path / "DnD Scribe.exe.config"
+    fake_cfg.write_text("<configuration/>", encoding="utf-8")
+
+    monkeypatch.delenv("PYTHONNET_NETFX_CONFIG_FILE", raising=False)
+    monkeypatch.setattr("src.main.sys.executable", str(fake_exe))
+
+    # Non-frozen: no-op
+    monkeypatch.delattr("src.main.sys.frozen", raising=False)
+    monkeypatch.setattr("src.main.sys.platform", "win32")
+    assert configure_windows_clr_runtime() is None
+
+    # Frozen on non-Windows: no-op
+    monkeypatch.setattr("src.main.sys.frozen", True, raising=False)
+    monkeypatch.setattr("src.main.sys.platform", "darwin")
+    assert configure_windows_clr_runtime() is None
+
+    # Frozen on Windows: sets env var
+    monkeypatch.setattr("src.main.sys.platform", "win32")
+    result = configure_windows_clr_runtime()
+    assert result == fake_cfg.resolve()
+    assert os.environ.get("PYTHONNET_NETFX_CONFIG_FILE") == str(fake_cfg.resolve())
+
+    # Does not overwrite an already configured value
+    monkeypatch.setenv("PYTHONNET_NETFX_CONFIG_FILE", "C:\\custom.config")
+    result_existing = configure_windows_clr_runtime()
+    assert result_existing == fake_cfg.resolve()
+    assert os.environ["PYTHONNET_NETFX_CONFIG_FILE"] == "C:\\custom.config"
